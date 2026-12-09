@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>วัดมือสด</title>
+<style>
+/* วัดมือสด — Hand × Mouse Fit
+   กล้องหลังแบบสด + จุดข้อนิ้ว 21 จุด (MediaPipe Hands) + กระดาษ A4 เป็นตัวบอกขนาดจริง
+   กด "วัด" เพื่อเก็บ 10 เฟรม แล้ววัดความยาวมือ ความกว้างมือ ความยาวและความกว้างแต่ละนิ้ว เป็นมิลลิเมตร */
+:root{--bg:#0d1512;--panel:#14211c;--ink:#eef3ef;--mute:#9fb2a8;--line:#2a3a33;--acc:#f5c400;--ok:#39d96b;--bad:#ff6b5e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,"Sukhumvit Set","Noto Sans Thai",Tahoma,sans-serif}
+button{font:inherit}
+.wrap{max-width:900px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 16px max(20px,env(safe-area-inset-bottom))}
+h1{font-size:30px;line-height:1.1;margin:8px 0 6px}
+p{margin:6px 0}
+.mute{color:var(--mute);font-size:14px}
+ol{padding-inline-start:22px;margin:10px 0}li{margin:6px 0}
+.btn{appearance:none;border:0;border-radius:12px;background:var(--acc);color:#1a1a10;font-weight:700;padding:14px 22px;min-height:50px;cursor:pointer}
+.btn:disabled{opacity:.4}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.err{color:var(--bad);margin-top:10px}
+#stage{position:relative;background:#000;border-radius:14px;overflow:hidden;margin-top:6px}
+#stage video,#stage canvas{display:block;width:100%;height:auto}
+#stage canvas{position:absolute;inset:0;height:100%}
+.chips{position:absolute;left:8px;top:8px;display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:rgba(0,0,0,.6);border:1px solid #444;border-radius:20px;padding:3px 10px;font-size:13px}
+.chip.on{border-color:var(--ok);color:var(--ok)}
+.livebox{position:absolute;right:8px;top:8px;background:rgba(0,0,0,.6);border-radius:10px;padding:6px 10px;font-size:14px;text-align:right}
+.livebox b{font-size:20px;color:var(--acc);font-variant-numeric:tabular-nums}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
+#prog{height:6px;background:var(--line);border-radius:4px;overflow:hidden;flex:1 1 120px}#prog i{display:block;height:100%;width:0;background:var(--acc)}
+#res canvas{width:100%;height:auto;border-radius:12px;background:#000;display:block}
+table{border-collapse:collapse;width:100%;margin-top:12px;font-size:15px}
+th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+th{color:var(--mute);font-size:13px;font-weight:600}
+td.v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:17px}
+.grp td{background:#1b2b25;font-weight:700;font-size:14px}
+td input{width:84px;padding:6px;border:1px solid var(--line);border-radius:8px;background:#0f1a16;color:var(--ink);font-size:16px}
+.how{color:var(--mute);font-size:12.5px}
+.good{color:var(--ok);font-weight:700}.mid{color:#f0b545;font-weight:700}.badc{color:var(--bad);font-weight:700}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+<section id="intro">
+<h1>วัดมือสดด้วยกล้อง</h1>
+<p class="mute">ติดตามมือ 21 จุดแบบสด แล้ววัดเป็นมิลลิเมตรโดยใช้กระดาษ A4 เป็นตัวบอกขนาดจริง ภาพประมวลผลในเครื่องนี้เท่านั้น</p>
+<ol>
+<li>วางกระดาษ A4 บนโต๊ะสีเข้ม (โต๊ะต้องไม่ขาว)</li>
+<li>วางมือขวาราบบนกระดาษตามแนวยาว กางนิ้วเล็กน้อยไม่ให้นิ้วชิดกัน เห็นมุมกระดาษครบ 4 มุม</li>
+<li>ถือมือถือเหนือกระดาษ 35–50 ซม. หน้าจอขนานกับโต๊ะ ให้เห็นกระดาษทั้งแผ่น</li>
+<li>เมื่อขึ้นเขียวครบ 3 ช่อง กด "วัด" แล้วถือนิ่ง 2 วินาที</li>
+</ol>
+<button class="btn" id="start" type="button">เปิดกล้อง</button>
+<div class="err" id="err" role="alert"></div>
+</section>
+
+<section id="live" hidden>
+<div id="stage">
+<video id="video" playsinline muted autoplay></video>
+<canvas id="ov"></canvas>
+<div class="chips"><span class="chip" id="cHand">มือ</span><span class="chip" id="cPaper">กระดาษ A4</span><span class="chip" id="cStraight">นิ้วเหยียด</span></div>
+<div class="livebox" id="livebox" hidden>ยาวมือ ≈<br><b id="liveLen">–</b> <span class="mute">ซม.</span></div>
+</div>
+<div class="bar"><button class="btn" id="measure" type="button" disabled>วัด</button><div id="prog"><i id="progi"></i></div></div>
+<div class="mute" id="status" role="status">กำลังโหลดตัวติดตามมือ…</div>
+</section>
+
+<section id="res" hidden>
+<div class="bar"><button class="btn" id="again" type="button">วัดใหม่</button><button class="btn ghost" id="copy" type="button">คัดลอกผล</button><span class="mute" id="copied"></span></div>
+<canvas id="shot" width="10" height="10" aria-label="เฟรมที่วัดพร้อมเส้นวัด"></canvas>
+<p class="mute" id="meta"></p>
+<div class="card" style="padding:6px 10px">
+<table><thead><tr><th>ค่าที่วัด</th><th style="text-align:right">ได้ (มม.)</th><th>วัดเอง</th><th style="text-align:right">คลาด</th></tr></thead><tbody id="tb"></tbody></table>
+</div>
+<div class="card mute">
+• ใส่ค่าที่วัดด้วยสายวัดหรือเวอร์เนียในช่อง "วัดเอง" เพื่อดูความคลาด: <span class="good">≤ 2 มม.</span> · <span class="mid">≤ 5 มม.</span> · <span class="badc">&gt; 5 มม.</span><br>
+• ความหนาและเส้นรอบนิ้ววัดจากกล้องธรรมดาไม่ได้ เพราะกล้องมองจากด้านบนเห็นแค่ความกว้าง ต้องใช้ข้อมูลความลึก (LiDAR)<br>
+• ช่องที่ขึ้น — แปลว่าวัดไม่ได้ เช่น นิ้วชิดกัน ให้กางนิ้วเล็กน้อยแล้ววัดใหม่
+</div>
+</section>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const MP_VER = '0.4.1675469240';
+const MP_BASE = /[?&]mp=local/.test(location.search) ? '' : `https://cdn.jsdelivr.net/npm/@mediapipe/hands@${MP_VER}/`;
+const FINGERS = {thumb: [1, 2, 3, 4], index: [5, 6, 7, 8], middle: [9, 10, 11, 12], ring: [13, 14, 15, 16], little: [17, 18, 19, 20]};
+const TH = {thumb: 'นิ้วโป้ง', index: 'นิ้วชี้', middle: 'นิ้วกลาง', ring: 'นิ้วนาง', little: 'นิ้วก้อย'};
+const SHORT = {thumb: 'T', index: 'I', middle: 'M', ring: 'R', little: 'L'};
+const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [0, 17], [17, 18], [18, 19], [19, 20]];
+const A4 = [297, 210];
+const LONG_FOV_DEG = 66;           // horizontal field of view of the long image side, iPhone main camera video (approximate)
+
+// ---------------------------------------------------------------- small maths
+const v2 = (a, b) => [b[0] - a[0], b[1] - a[1]], len2 = a => Math.hypot(a[0], a[1]);
+const unit2 = a => { const l = len2(a) || 1; return [a[0] / l, a[1] / l]; };
+const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const median = a => { const s = [...a].sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : NaN; };
+const pct = (a, q) => { const s = [...a].sort((x, y) => x - y); if (!s.length) return NaN; const i = (s.length - 1) * q / 100, lo = Math.floor(i); return s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (i - lo); };
+function solve(A, b) {                                   // Gaussian elimination with pivoting
+  const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]];
+    if (Math.abs(M[c][c]) < 1e-12) return null;
+    for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+  }
+  return M.map((r, i) => r[n] / r[i]);
+}
+function homography(src, dst) {                          // 4 point pairs -> 3x3 (row major), dst ~ H src
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i], [u, v] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  const h = solve(A, b);
+  return h ? [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1] : null;
+}
+const applyH = (H, p) => { const w = H[6] * p[0] + H[7] * p[1] + H[8]; return [(H[0] * p[0] + H[1] * p[1] + H[2]) / w, (H[3] * p[0] + H[4] * p[1] + H[5]) / w]; };
+function rgb2lab(r, g, b) {
+  const f = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  const R = f(r), G = f(g), B = f(b);
+  const X = (0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.9505, Y = 0.2126 * R + 0.7152 * G + 0.0722 * B, Z = (0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.089;
+  const t = v => v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116;
+  return [116 * t(Y) - 16, 500 * (t(X) - t(Y)), 200 * (t(Y) - t(Z))];
+}
+function bendDeg(lm) {
+  let worst = 0;
+  for (const f of ['index', 'middle', 'ring', 'little']) {
+    const id = FINGERS[f], a = v2(lm[id[0]], lm[id[1]]), b = v2(lm[id[1]], lm[id[3]]);
+    const c = (a[0] * b[0] + a[1] * b[1]) / ((len2(a) * len2(b)) || 1);
+    worst = Math.max(worst, Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI);
+  }
+  return worst;
+}
+
+// ---------------------------------------------------------------- A4 paper detection
+function hull(pts) {                                     // monotone chain
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+const polyArea = q => { let s = 0; for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length]; s += a[0] * b[1] - a[1] * b[0]; } return Math.abs(s) / 2; };
+function detectPaper(d, w, h) {                         // d: RGBA of a small frame. Returns 4 corners (small coords) or null
+  const n = w * h, mn = new Uint8Array(n), ok = new Uint8Array(n), hist = new Float64Array(256);
+  for (let i = 0; i < n; i++) { const r = d[4 * i], g = d[4 * i + 1], b = d[4 * i + 2], lo = Math.min(r, g, b); mn[i] = lo; if (Math.max(r, g, b) - lo < 45) hist[lo]++; }
+  let tot = 0, sum = 0; for (let i = 0; i < 256; i++) { tot += hist[i]; sum += i * hist[i]; }
+  let wB = 0, sB = 0, best = 0, thr = 128;
+  for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = tot - wB; if (!wF) break; sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF, bv = wB * wF * (mB - mF) ** 2; if (bv > best) { best = bv; thr = t; } }
+  thr = Math.max(thr, 90);
+  for (let i = 0; i < n; i++) { const r = d[4 * i], g = d[4 * i + 1], b = d[4 * i + 2]; ok[i] = (mn[i] > thr && Math.max(r, g, b) - mn[i] < 45) ? 1 : 0; }
+  const lab = new Int32Array(n); let bestId = 0, bestCnt = 0, id = 0;
+  const stack = new Int32Array(n);
+  for (let s = 0; s < n; s++) {
+    if (!ok[s] || lab[s]) continue;
+    id++; let sp = 0, cnt = 0; stack[sp++] = s; lab[s] = id;
+    while (sp) { const o = stack[--sp]; cnt++; const x = o % w, y = (o / w) | 0;
+      if (x > 0 && ok[o - 1] && !lab[o - 1]) { lab[o - 1] = id; stack[sp++] = o - 1; }
+      if (x < w - 1 && ok[o + 1] && !lab[o + 1]) { lab[o + 1] = id; stack[sp++] = o + 1; }
+      if (y > 0 && ok[o - w] && !lab[o - w]) { lab[o - w] = id; stack[sp++] = o - w; }
+      if (y < h - 1 && ok[o + w] && !lab[o + w]) { lab[o + w] = id; stack[sp++] = o + w; } }
+    if (cnt > bestCnt) { bestCnt = cnt; bestId = id; }
+  }
+  if (bestCnt < 0.04 * n) return null;
+  const edge = [];
+  for (let o = 0; o < n; o++) if (lab[o] === bestId) { const x = o % w, y = (o / w) | 0; if (x === 0 || y === 0 || x === w - 1 || y === h - 1) return null; if (lab[o - 1] !== bestId || lab[o + 1] !== bestId || lab[o - w] !== bestId || lab[o + w] !== bestId) edge.push([x + 0.5, y + 0.5]); }
+  const H = hull(edge);
+  if (H.length < 4) return null;
+  const c = H.reduce((s, p) => [s[0] + p[0] / H.length, s[1] + p[1] / H.length], [0, 0]);
+  const far = (pts, from) => pts.reduce((b, p) => len2(v2(from, p)) > len2(v2(from, b)) ? p : b, pts[0]);
+  const c1 = far(H, c), c3 = far(H, c1);
+  const side = p => (c3[0] - c1[0]) * (p[1] - c1[1]) - (c3[1] - c1[1]) * (p[0] - c1[0]);
+  let c2 = null, c4 = null, s2 = 0, s4 = 0;
+  for (const p of H) { const s = side(p); if (s > s2) { s2 = s; c2 = p; } if (s < s4) { s4 = s; c4 = p; } }
+  if (!c2 || !c4) return null;
+  const quad = [c1, c2, c3, c4];
+  const qa = polyArea(quad);
+  if (qa < 0.05 * n || bestCnt / qa < 0.45 || polyArea(H) > qa * 1.15) return null;
+  return quad;
+}
+function orderQuad(q) {                                  // clockwise from the corner nearest the image top-left
+  const c = q.reduce((s, p) => [s[0] + p[0] / 4, s[1] + p[1] / 4], [0, 0]);
+  const s = [...q].sort((a, b) => Math.atan2(a[1] - c[1], a[0] - c[0]) - Math.atan2(b[1] - c[1], b[0] - c[0]));
+  let k = 0; for (let i = 1; i < 4; i++) if (s[i][0] + s[i][1] < s[k][0] + s[k][1]) k = i;
+  return [0, 1, 2, 3].map(i => s[(k + i) % 4]);
+}
+function refineQuad(img, W, H, q) {                      // fit each side to the strongest bright->dark edge at full resolution
+  const L = (x, y) => { const xi = Math.max(0, Math.min(W - 2, x | 0)), yi = Math.max(0, Math.min(H - 2, y | 0)), fx = x - xi, fy = y - yi; const g = o => img[o] + img[o + 1] + img[o + 2]; const o = (yi * W + xi) * 4; return g(o) * (1 - fx) * (1 - fy) + g(o + 4) * fx * (1 - fy) + g(o + 4 * W) * (1 - fx) * fy + g(o + 4 * W + 4) * fx * fy; };
+  const c = q.reduce((s, p) => [s[0] + p[0] / 4, s[1] + p[1] / 4], [0, 0]);
+  const lines = [];
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], b = q[(i + 1) % 4], d = unit2(v2(a, b));
+    let nrm = [-d[1], d[0]];
+    const mid = lerp2(a, b, 0.5); if ((mid[0] - c[0]) * nrm[0] + (mid[1] - c[1]) * nrm[1] < 0) nrm = [-nrm[0], -nrm[1]];
+    const pts = [];
+    for (let k = 0; k < 48; k++) {
+      const base = lerp2(a, b, 0.06 + 0.88 * k / 47);
+      let bestS = null, bestG = 0;
+      const prof = []; for (let s = -16; s <= 16; s++) prof.push(L(base[0] + nrm[0] * s, base[1] + nrm[1] * s));
+      for (let s = 1; s < prof.length - 1; s++) { const g = prof[s - 1] - prof[s + 1]; if (g > bestG) { bestG = g; bestS = s; } }
+      if (bestS == null || bestG < 40) continue;
+      const g0 = prof[bestS - 2 >= 0 ? bestS - 2 : 0] - prof[bestS], g1 = bestG, g2 = prof[bestS] - prof[Math.min(prof.length - 1, bestS + 2)];
+      const off = (g0 - g2) / (2 * (g0 - 2 * g1 + g2) || 1);
+      const t = bestS - 16 + Math.max(-0.5, Math.min(0.5, isFinite(off) ? off : 0));
+      pts.push([base[0] + nrm[0] * t, base[1] + nrm[1] * t]);
+    }
+    let bestL = null, bestIn = [];
+    for (let it = 0; it < 60 && pts.length >= 6; it++) {
+      const p = pts[(Math.random() * pts.length) | 0], r = pts[(Math.random() * pts.length) | 0];
+      if (p === r) continue;
+      const dd = unit2(v2(p, r)), nn = [-dd[1], dd[0]];
+      const inl = pts.filter(z => Math.abs((z[0] - p[0]) * nn[0] + (z[1] - p[1]) * nn[1]) < 1.5);
+      if (inl.length > bestIn.length) { bestIn = inl; bestL = 1; }
+    }
+    if (!bestL || bestIn.length < 8) { lines.push({p: a, d}); continue; }
+    const m = bestIn.reduce((s, z) => [s[0] + z[0] / bestIn.length, s[1] + z[1] / bestIn.length], [0, 0]);
+    let sxx = 0, sxy = 0, syy = 0; for (const z of bestIn) { const dx = z[0] - m[0], dy = z[1] - m[1]; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; }
+    const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    lines.push({p: m, d: [Math.cos(th), Math.sin(th)]});
+  }
+  const X = (l1, l2) => { const den = l1.d[0] * l2.d[1] - l1.d[1] * l2.d[0]; if (Math.abs(den) < 1e-6) return null; const t = ((l2.p[0] - l1.p[0]) * l2.d[1] - (l2.p[1] - l1.p[1]) * l2.d[0]) / den; return [l1.p[0] + l1.d[0] * t, l1.p[1] + l1.d[1] * t]; };
+  const out = [0, 1, 2, 3].map(i => X(lines[(i + 3) % 4], lines[i]));
+  if (out.some(p => !p || len2(v2(p, q[out.indexOf(p)])) > 25)) return q;
+  return out;
+}
+function paperModel(quadImg, W, H) {                     // homographies + camera height and foot point on the paper (mm)
+  const q = orderQuad(quadImg);
+  const top = len2(v2(q[0], q[1])) + len2(v2(q[3], q[2])), lft = len2(v2(q[0], q[3])) + len2(v2(q[1], q[2]));
+  const [pw, ph] = top >= lft ? A4 : [A4[1], A4[0]];
+  const mm = [[0, 0], [pw, 0], [pw, ph], [0, ph]];
+  const toMM = homography(q, mm), toImg = homography(mm, q);
+  if (!toMM || !toImg) return null;
+  const f = (Math.max(W, H) / 2) / Math.tan(LONG_FOV_DEG * Math.PI / 360), cx = W / 2, cy = H / 2;
+  const G = toImg, Ki = g => [(g[0] - cx * g[2]) / f, (g[1] - cy * g[2]) / f, g[2]];
+  const m0 = Ki([G[0], G[3], G[6]]), m1 = Ki([G[1], G[4], G[7]]), m2 = Ki([G[2], G[5], G[8]]);
+  const lam = 1 / Math.hypot(...m0);
+  const r1 = m0.map(x => x * lam), r2 = m1.map(x => x * lam), t = m2.map(x => x * lam);
+  const r3 = [r1[1] * r2[2] - r1[2] * r2[1], r1[2] * r2[0] - r1[0] * r2[2], r1[0] * r2[1] - r1[1] * r2[0]];
+  const C = [-(r1[0] * t[0] + r1[1] * t[1] + r1[2] * t[2]), -(r2[0] * t[0] + r2[1] * t[1] + r2[2] * t[2]), -(r3[0] * t[0] + r3[1] * t[1] + r3[2] * t[2])];
+  return {quad: q, toMM, toImg, D: Math.abs(C[2]), F: [C[0], C[1]], size: [pw, ph]};
+}
+const lift = (P, pt, h) => { const Q = applyH(P.toMM, pt), k = (P.D - h) / P.D; return [P.F[0] + (Q[0] - P.F[0]) * k, P.F[1] + (Q[1] - P.F[1]) * k, h]; };
+const d3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+function obliqueCos(P, mid3, axisImgA, axisImgB, h) {
+  const A = lift(P, axisImgA, h), B = lift(P, axisImgB, h), al = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, a = [(B[0] - A[0]) / al, (B[1] - A[1]) / al, 0];
+  const r = [mid3[0] - P.F[0], mid3[1] - P.F[1], mid3[2] - P.D], ra = r[0] * a[0] + r[1] * a[1], rp = [r[0] - ra * a[0], r[1] - ra * a[1], r[2]];
+  return Math.abs(rp[2]) / (Math.hypot(...rp) || 1);
+}
+
+// ---------------------------------------------------------------- measuring one frame
+function measureFrame(img, W, H, lm, P) {
+  const span = len2(v2(lm[5], lm[17])), fw = span / 3.3;
+  const px = (x, y) => { const xi = Math.min(W - 1, Math.max(0, x | 0)), yi = Math.min(H - 1, Math.max(0, y | 0)), o = (yi * W + xi) * 4; return [img[o], img[o + 1], img[o + 2]]; };
+  let x0 = Math.min(...lm.map(p => p[0])), x1 = Math.max(...lm.map(p => p[0])), y0 = Math.min(...lm.map(p => p[1])), y1 = Math.max(...lm.map(p => p[1]));
+  const pad = 0.3 * Math.max(x1 - x0, y1 - y0);
+  const X0 = Math.max(0, Math.floor(x0 - pad)), Y0 = Math.max(0, Math.floor(y0 - pad)), X1 = Math.min(W, Math.ceil(x1 + pad)), Y1 = Math.min(H, Math.ceil(y1 + pad));
+  const s = Math.min(1, 800 / Math.max(X1 - X0, Y1 - Y0)), mw = Math.max(1, Math.round((X1 - X0) * s)), mh = Math.max(1, Math.round((Y1 - Y0) * s));
+  const lab = new Float32Array(mw * mh * 3);
+  for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) lab.set(rgb2lab(...px(X0 + (x + 0.5) / s, Y0 + (y + 0.5) / s)), (y * mw + x) * 3);
+  const segs = BONES.map(([a, b]) => [lm[a], lm[b]]);
+  const distSeg = p => { let m = 1e9; for (const [a, b] of segs) { const ab = v2(a, b), ap = v2(a, p), t = Math.max(0, Math.min(1, (ab[0] * ap[0] + ab[1] * ap[1]) / ((ab[0] ** 2 + ab[1] ** 2) || 1))); m = Math.min(m, Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t)); } return m; };
+  const skin = [], bg = [];
+  for (let k = 0; k < 5000; k++) {
+    const x = (Math.random() * mw) | 0, y = (Math.random() * mh) | 0, d = distSeg([X0 + (x + 0.5) / s, Y0 + (y + 0.5) / s]), c = [...lab.subarray((y * mw + x) * 3, (y * mw + x) * 3 + 3)];
+    if (d < 0.18 * fw) skin.push(c); else if (d > 1.3 * fw) bg.push(c);
+  }
+  if (skin.length < 30 || bg.length < 30) return null;
+  const stats = a => { const m = [0, 1, 2].map(i => median(a.map(c => c[i]))); return {m, v: [0, 1, 2].map(i => Math.max(9, median(a.map(c => (c[i] - m[i]) ** 2)) * 2.2))}; };
+  // background: two clusters (white paper + dark table)
+  let cA = bg.reduce((b, c) => c[0] > b[0] ? c : b), cB = bg.reduce((b, c) => c[0] < b[0] ? c : b), gA = [], gB = [];
+  for (let it = 0; it < 8; it++) {
+    gA = []; gB = [];
+    for (const c of bg) ((c[0] - cA[0]) ** 2 + (c[1] - cA[1]) ** 2 + (c[2] - cA[2]) ** 2 < (c[0] - cB[0]) ** 2 + (c[1] - cB[1]) ** 2 + (c[2] - cB[2]) ** 2 ? gA : gB).push(c);
+    if (gA.length) cA = [0, 1, 2].map(i => gA.reduce((s, c) => s + c[i], 0) / gA.length);
+    if (gB.length) cB = [0, 1, 2].map(i => gB.reduce((s, c) => s + c[i], 0) / gB.length);
+  }
+  const S = stats(skin), Bs = [gA, gB].filter(g => g.length >= 15).map(stats);
+  const score = (c, M) => (c[0] - M.m[0]) ** 2 / M.v[0] + (c[1] - M.m[1]) ** 2 / M.v[1] + (c[2] - M.m[2]) ** 2 / M.v[2] + Math.log(M.v[0] * M.v[1] * M.v[2]);
+  let mask = new Uint8Array(mw * mh);
+  for (let o = 0; o < mw * mh; o++) { const c = lab.subarray(o * 3, o * 3 + 3); mask[o] = Math.min(...Bs.map(B => score(c, B))) > score(c, S) ? 1 : 0; }
+  const cen = [0, 5, 9, 13, 17].reduce((a, i) => [a[0] + lm[i][0] / 5, a[1] + lm[i][1] / 5], [0, 0]);
+  const keep = new Uint8Array(mw * mh), st = [], sx0 = Math.round((cen[0] - X0) * s), sy0 = Math.round((cen[1] - Y0) * s);
+  if (sx0 >= 0 && sy0 >= 0 && sx0 < mw && sy0 < mh && mask[sy0 * mw + sx0]) st.push(sy0 * mw + sx0);
+  let kept = 0;
+  while (st.length) { const o = st.pop(); if (keep[o] || !mask[o]) continue; keep[o] = 1; kept++; const x = o % mw, y = (o / mw) | 0; if (x > 0) st.push(o - 1); if (x < mw - 1) st.push(o + 1); if (y > 0) st.push(o - mw); if (y < mh - 1) st.push(o + mw); }
+  if (kept > 50) mask = keep;
+  const inMask = (X, Y) => { const x = Math.floor((X - X0) * s), y = Math.floor((Y - Y0) * s); return x >= 0 && y >= 0 && x < mw && y < mh ? mask[y * mw + x] : -1; };
+  const labAt = (X, Y) => { const x = Math.min(W - 2, Math.max(0, X)), y = Math.min(H - 2, Math.max(0, Y)), xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, a = px(xi, yi), b = px(xi + 1, yi), c = px(xi, yi + 1), d = px(xi + 1, yi + 1); return rgb2lab(...[0, 1, 2].map(k => a[k] * (1 - fx) * (1 - fy) + b[k] * fx * (1 - fy) + c[k] * (1 - fx) * fy + d[k] * fx * fy)); };
+  function edge(p, dir, maxLen) {
+    const u = unit2(dir);
+    let seen = false, last = 0, outRun = 0, dEst = null;
+    for (let t = 0; t <= maxLen; t += 0.5) {
+      const m = inMask(p[0] + u[0] * t, p[1] + u[1] * t);
+      if (m < 0) return null;
+      if (m) { seen = true; last = t; outRun = 0; } else if (seen && ++outRun >= 4) { dEst = last + 0.25; break; }
+    }
+    if (dEst == null) return null;
+    const avg = (a, b) => { const acc = [0, 0, 0]; for (let k = 0; k < 8; k++) { const t = a + (b - a) * k / 7, c = labAt(p[0] + u[0] * t, p[1] + u[1] * t); for (let i = 0; i < 3; i++) acc[i] += c[i] / 8; } return acc; };
+    const ins = avg(Math.max(0.35 * dEst, dEst - 16), dEst - 5), outs = avg(dEst + 6, dEst + 14), df = [0, 1, 2].map(i => outs[i] - ins[i]), con = Math.hypot(...df);
+    if (con < 12) return dEst;
+    let pT = null, pF = null;
+    for (let t = dEst - 8; t <= dEst + 8; t += 0.25) {
+      const c = labAt(p[0] + u[0] * t, p[1] + u[1] * t), f = ((c[0] - ins[0]) * df[0] + (c[1] - ins[1]) * df[1] + (c[2] - ins[2]) * df[2]) / (con * con);
+      if (f >= 0.5) return pT == null ? dEst : pT + (0.5 - pF) / ((f - pF) || 1e-9) * 0.25;
+      pT = t; pF = f;
+    }
+    return dEst;
+  }
+  const m = {}, lines = [];
+  const widthAt = (a, b, frac, h) => {
+    const q = lerp2(a, b, frac), ax = v2(a, b), perp = unit2([-ax[1], ax[0]]);
+    const d1 = edge(q, perp, fw * 1.6), d2 = edge(q, [-perp[0], -perp[1]], fw * 1.6);
+    if (d1 == null || d2 == null || d1 + d2 > 1.9 * fw) return null;
+    const e1 = [q[0] + perp[0] * d1, q[1] + perp[1] * d1], e2 = [q[0] - perp[0] * d2, q[1] - perp[1] * d2];
+    const width = hh => { const A = lift(P, e1, hh), B = lift(P, e2, hh), mid = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, hh]; return d3(A, B) * obliqueCos(P, mid, a, b, hh); };
+    let w = width(h);
+    w = width(Math.max(5, Math.min(11, 0.45 * w)));        // finger centre is about half its thickness above the paper
+    return {w, e1, e2};
+  };
+  const hF = {};
+  let midTip = null;
+  for (const [f, id] of Object.entries(FINGERS)) {
+    const [b0, j1, j2, tip] = id.map(i => lm[i]);
+    const [sa, sb] = f === 'thumb' ? [j1, j2] : [b0, j1];
+    const w1 = widthAt(sa, sb, 0.55, 8);
+    m[f + '_width'] = w1 ? w1.w : null;
+    if (w1) lines.push([w1.e1, w1.e2, SHORT[f] + ' ' + w1.w.toFixed(1)]);
+    if (f !== 'thumb') { const w2 = widthAt(j1, j2, 0.5, 8); m[f + '_width2'] = w2 ? w2.w : null; }
+    const h = Math.max(5, Math.min(11, 0.45 * (m[f + '_width'] || 17)));
+    hF[f] = h;
+    const chain = (f === 'thumb' ? id.slice(1) : id).map(i => lm[i]);
+    const Pts = chain.map(p => lift(P, p, h));
+    let L = 0; for (let k = 0; k < Pts.length - 1; k++) L += d3(Pts[k], Pts[k + 1]);
+    const dirT = v2(chain[chain.length - 2], chain[chain.length - 1]), ext = edge(chain[chain.length - 1], dirT, fw * 1.5);
+    if (ext == null) m[f + '_length'] = null;
+    else {
+      const u = unit2(dirT), te = [chain[chain.length - 1][0] + u[0] * ext, chain[chain.length - 1][1] + u[1] * ext];
+      m[f + '_length'] = L + d3(lift(P, te, h), Pts[Pts.length - 1]);
+      if (f === 'middle') midTip = te;
+    }
+  }
+  if (midTip) {
+    m.hand_length = d3(lift(P, lm[0], 12), lift(P, midTip, hF.middle));
+    lines.push([lm[0], midTip, 'Len ' + m.hand_length.toFixed(1)]);
+  } else m.hand_length = null;
+  const dv = v2(lm[17], lm[5]), d1 = edge(lm[5], dv, fw * 1.5), d2 = edge(lm[17], [-dv[0], -dv[1]], fw * 1.5);
+  if (d1 != null && d2 != null) {
+    const u = unit2(dv), e1 = [lm[5][0] + u[0] * d1, lm[5][1] + u[1] * d1], e2 = [lm[17][0] - u[0] * d2, lm[17][1] - u[1] * d2];
+    const he = median(['index', 'middle', 'ring', 'little'].map(f => hF[f]));
+    let w = d3(lift(P, e1, he), lift(P, e2, he));
+    for (const [e, f, b, t] of [[e1, 'index', 5, 6], [e2, 'little', 17, 18]]) {
+      const ah = (m[f + '_width'] || 2 * he) / 2, cs = obliqueCos(P, lift(P, e, he), lm[b], lm[t], he);
+      w -= ah * (1 / Math.max(cs, 0.5) - 1);
+    }
+    m.hand_width = w;
+    lines.push([e1, e2, 'W ' + w.toFixed(1)]);
+  } else m.hand_width = null;
+  return {m, lines, mask, roi: {X0, Y0, s, mw, mh}};
+}
+
+// ---------------------------------------------------------------- camera + tracking
+const video = $('video'), ov = $('ov'), og = ov.getContext('2d');
+const small = document.createElement('canvas'), sg = small.getContext('2d', {willReadFrequently: true});
+const full = document.createElement('canvas'), fg = full.getContext('2d', {willReadFrequently: true});
+let srcW = 0, srcH = 0, hands = null, lastLm = null, lastQuad = null, lastQuadT = 0, running = false, busy = false, frameNo = 0, pending = null, capturing = false;
+
+function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.crossOrigin = 'anonymous'; s.onload = res; s.onerror = () => rej(new Error('โหลด ' + src + ' ไม่ได้ ตรวจอินเทอร์เน็ต')); document.head.appendChild(s); }); }
+async function initHands() {
+  await loadScript(MP_BASE + 'hands.js');
+  hands = new Hands({locateFile: f => MP_BASE + f});
+  hands.setOptions({maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5, selfieMode: false});
+  hands.onResults(r => {
+    const W = srcW, H = srcH;
+    const lm = r.multiHandLandmarks && r.multiHandLandmarks.length ? r.multiHandLandmarks[0].map(p => [p.x * W, p.y * H]) : null;
+    if (pending) { const p = pending; pending = null; p(lm); } else lastLm = lm;
+  });
+  await hands.initialize();
+}
+async function detectOn(src) {
+  if (window.__testLandmarks) return window.__testLandmarks.map(p => [...p]);
+  srcW = src.width; srcH = src.height;
+  return new Promise(res => { pending = res; hands.send({image: src}); });
+}
+function quadFromVideo() {
+  const W = video.videoWidth, H = video.videoHeight, k = 480 / Math.max(W, H);
+  small.width = Math.round(W * k); small.height = Math.round(H * k);
+  sg.drawImage(video, 0, 0, small.width, small.height);
+  const q = detectPaper(sg.getImageData(0, 0, small.width, small.height).data, small.width, small.height);
+  return q ? q.map(p => [p[0] / k, p[1] / k]) : null;
+}
+
+function draw() {
+  const W = video.videoWidth, H = video.videoHeight;
+  if (ov.width !== W || ov.height !== H) { ov.width = W; ov.height = H; }
+  og.clearRect(0, 0, W, H);
+  const lw = Math.max(2, W / 320);
+  const quadOk = lastQuad && performance.now() - lastQuadT < 1500;
+  if (quadOk) { og.strokeStyle = '#f5c400'; og.lineWidth = lw * 1.5; og.beginPath(); lastQuad.forEach((p, i) => i ? og.lineTo(...p) : og.moveTo(...p)); og.closePath(); og.stroke(); }
+  const lm = window.__testLandmarks || lastLm;
+  let straight = false;
+  if (lm) {
+    og.strokeStyle = '#39ff14'; og.lineWidth = lw;
+    for (const [a, b] of BONES) { og.beginPath(); og.moveTo(...lm[a]); og.lineTo(...lm[b]); og.stroke(); }
+    og.fillStyle = '#ff2d2d'; for (const p of lm) { og.beginPath(); og.arc(p[0], p[1], lw * 1.8, 0, 7); og.fill(); }
+    straight = bendDeg(lm) < 30;
+  }
+  $('cHand').classList.toggle('on', !!lm); $('cPaper').classList.toggle('on', !!quadOk); $('cStraight').classList.toggle('on', straight);
+  const ready = !!(lm && quadOk && straight);
+  if (!capturing) $('measure').disabled = !ready;
+  if (lm && quadOk) {
+    const P = paperModel(lastQuad, W, H);
+    if (P) {
+      const tipOut = unit2(v2(lm[11], lm[12])), tip = [lm[12][0] + tipOut[0] * 0.25 * len2(v2(lm[11], lm[12])), lm[12][1] + tipOut[1] * 0.25 * len2(v2(lm[11], lm[12]))];
+      const L = d3(lift(P, lm[0], 12), lift(P, tip, 8));
+      $('liveLen').textContent = (L / 10).toFixed(1); $('livebox').hidden = false;
+    }
+  } else $('livebox').hidden = true;
+  return ready;
+}
+async function loop() {
+  if (!running) return;
+  if (!busy && video.readyState >= 2 && video.videoWidth) {
+    busy = true;
+    try {
+      if (!window.__testLandmarks) { srcW = video.videoWidth; srcH = video.videoHeight; await hands.send({image: video}); }
+      if (frameNo % 3 === 0) { const q = quadFromVideo(); if (q) { lastQuad = q; lastQuadT = performance.now(); } }
+      frameNo++;
+      draw();
+    } catch (e) { console.error(e); }
+    busy = false;
+  }
+  requestAnimationFrame(loop);
+}
+
+async function start() {
+  $('err').textContent = '';
+  if (!window.isSecureContext) { $('err').textContent = 'ต้องเปิดหน้านี้ผ่าน https เพื่อใช้กล้อง'; return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('err').textContent = 'เบราว์เซอร์นี้ใช้กล้องไม่ได้ ให้เปิดด้วย Safari หรือ Chrome'; return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: 'environment'}, width: {ideal: +(new URLSearchParams(location.search).get('w') || 1920)}, height: {ideal: +(new URLSearchParams(location.search).get('h') || 1080)}}}); }
+  catch (e) { $('err').textContent = 'เปิดกล้องไม่ได้: ' + (e.name === 'NotAllowedError' ? 'ยังไม่ได้อนุญาตให้ใช้กล้อง (ตั้งค่า → Safari → กล้อง)' : e.message); return; }
+  video.srcObject = stream;
+  await video.play().catch(() => {});
+  $('intro').hidden = true; $('live').hidden = false;
+  $('status').textContent = 'กำลังโหลดตัวติดตามมือ…';
+  try { if (!hands) await initHands(); } catch (e) { $('status').textContent = 'โหลดตัวติดตามมือไม่ได้: ' + e.message; return; }
+  $('status').textContent = 'วางมือบนกระดาษ A4 ให้เห็นกระดาษทั้งแผ่น';
+  running = true; loop();
+}
+
+// ---------------------------------------------------------------- capture + results
+const METRICS = [['hand_length', 'ความยาวมือ', 'กลางรอยพับข้อมือถึงปลายนิ้วกลาง'], ['hand_width', 'ความกว้างมือ', 'ขอบนิ้วชี้ถึงขอบนิ้วก้อย ตรงแนวข้อโคนนิ้ว ไม่รวมนิ้วโป้ง']];
+const GROUPS = [['ทั้งมือ', 0]];
+for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
+  GROUPS.push([TH[f], METRICS.length]);
+  METRICS.push([f + '_length', 'ความยาว', f === 'thumb' ? 'ข้อที่ใกล้ฝ่ามือถึงปลายนิ้ว' : 'ปุ่มข้อโคนนิ้วหลังมือถึงปลายนิ้ว นิ้วเหยียดตรง']);
+  METRICS.push([f + '_width', 'ความกว้าง ท่อนโคน', 'เวอร์เนียกลางท่อนโคนนิ้ว ซ้าย–ขวา']);
+  if (f !== 'thumb') METRICS.push([f + '_width2', 'ความกว้าง ท่อนกลาง', 'เวอร์เนียกลางท่อนกลางนิ้ว ซ้าย–ขวา']);
+}
+const esc = t => String(t).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+let lastText = '';
+
+async function capture() {
+  capturing = true; running = false; $('measure').disabled = true;
+  while (busy) await new Promise(r => setTimeout(r, 20));
+  const W = video.videoWidth, H = video.videoHeight;
+  full.width = W; full.height = H;
+  const results = []; let tries = 0; const t0 = performance.now();
+  while (results.length < 10 && performance.now() - t0 < 8000) {
+    tries++;
+    $('progi').style.width = Math.round(results.length * 10) + '%';
+    $('status').textContent = `กำลังวัด… ถือนิ่ง ๆ (${results.length}/10)`;
+    fg.drawImage(video, 0, 0, W, H);
+    const lm = await detectOn(full);
+    lastLm = lm;
+    const q = quadFromVideo();
+    if (q) { lastQuad = q; lastQuadT = performance.now(); }
+    draw();
+    if (!lm || !q || bendDeg(lm) > 30) { await new Promise(r => setTimeout(r, 30)); continue; }
+    const mg = 0.01 * W;
+    if (lm.some(p => p[0] < mg || p[1] < mg || p[0] > W - mg || p[1] > H - mg)) continue;
+    const img = fg.getImageData(0, 0, W, H).data;
+    const P = paperModel(refineQuad(img, W, H, orderQuad(q)), W, H);
+    if (!P) continue;
+    const r = measureFrame(img, W, H, lm, P);
+    if (!r) continue;
+    r.lm = lm; r.P = P;
+    if (!results.length) { const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(full, 0, 0); r.canvas = c; }
+    results.push(r);
+    await new Promise(res => setTimeout(res, 0));
+  }
+  $('progi').style.width = '0';
+  capturing = false;
+  if (results.length < 3) { $('status').textContent = `วัดได้แค่ ${results.length} เฟรม ลองใหม่: ถือนิ่ง เห็นมุมกระดาษครบ กางนิ้ว`; running = true; loop(); return; }
+  showResults(results, W, H, tries);
+}
+
+function summarize(results) {
+  const out = {};
+  for (const [k] of METRICS) {
+    const v = results.map(r => r.m[k]).filter(x => x != null && isFinite(x));
+    if (!v.length) { out[k] = null; continue; }
+    const md = median(v), mad = median(v.map(x => Math.abs(x - md))) + 1e-6, kept = v.filter(x => Math.abs(x - md) <= 3 * 1.4826 * mad + 0.5);
+    out[k] = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
+  }
+  return out;
+}
+function showResults(results, W, H, tries) {
+  const sum = summarize(results);
+  let html = '', g = 0;
+  METRICS.forEach(([k, label, how], i) => {
+    while (g < GROUPS.length && GROUPS[g][1] === i) { html += `<tr class="grp"><td colspan="4">${esc(GROUPS[g][0])}</td></tr>`; g++; }
+    const s = sum[k];
+    html += `<tr data-v="${s ? s.median.toFixed(2) : ''}"><td><b>${esc(label)}</b><div class="how">${esc(how)}${s ? ` · ช่วง ${s.p25.toFixed(1)}–${s.p75.toFixed(1)}` : ''}</div></td><td class="v">${s ? s.median.toFixed(1) : '—'}</td>` +
+      `<td><input type="number" inputmode="decimal" step="0.1" placeholder="มม." aria-label="${esc(label)} ที่วัดเอง"></td><td class="v diff"></td></tr>`;
+  });
+  $('tb').innerHTML = html;
+  for (const tr of $('tb').querySelectorAll('tr[data-v]')) {
+    const inp = tr.querySelector('input'), cell = tr.querySelector('.diff'), v = parseFloat(tr.dataset.v);
+    inp.addEventListener('input', () => { const x = parseFloat(inp.value); if (isNaN(x) || isNaN(v)) { cell.textContent = ''; return; } const d = v - x, c = Math.abs(d) <= 2 ? 'good' : Math.abs(d) <= 5 ? 'mid' : 'badc'; cell.innerHTML = `<span class="${c}">${d > 0 ? '+' : ''}${d.toFixed(1)}</span>`; });
+  }
+  const best = results[0], lm = best.lm;
+  let x0 = Math.min(...lm.map(p => p[0])), x1 = Math.max(...lm.map(p => p[0])), y0 = Math.min(...lm.map(p => p[1])), y1 = Math.max(...lm.map(p => p[1]));
+  const pad = 0.3 * Math.max(x1 - x0, y1 - y0); x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(W, x1 + pad); y1 = Math.min(H, y1 + pad);
+  const sc = Math.min(1, 1100 / Math.max(x1 - x0, y1 - y0)), cv = $('shot');
+  cv.width = Math.round((x1 - x0) * sc); cv.height = Math.round((y1 - y0) * sc);
+  const c = cv.getContext('2d');
+  c.drawImage(best.canvas, x0, y0, x1 - x0, y1 - y0, 0, 0, cv.width, cv.height);
+  const T = p => [(p[0] - x0) * sc, (p[1] - y0) * sc];
+  const lw = Math.max(2, cv.width / 300);
+  c.strokeStyle = '#39ff14'; c.lineWidth = lw;
+  for (const [a, b] of BONES) { c.beginPath(); c.moveTo(...T(lm[a])); c.lineTo(...T(lm[b])); c.stroke(); }
+  c.fillStyle = '#ff2d2d'; for (const p of lm) { const q = T(p); c.beginPath(); c.arc(q[0], q[1], lw * 1.6, 0, 7); c.fill(); }
+  const fs = Math.max(14, cv.width / 40), cen = T([0, 5, 9, 13, 17].reduce((s, i) => [s[0] + lm[i][0] / 5, s[1] + lm[i][1] / 5], [0, 0]));
+  c.font = `700 ${fs}px -apple-system, sans-serif`;
+  for (const [a, b, label] of best.lines) {
+    const A = T(a), B = T(b);
+    c.strokeStyle = '#f5c400'; c.lineWidth = lw * 1.4; c.beginPath(); c.moveTo(...A); c.lineTo(...B); c.stroke();
+    const far = len2(v2(A, cen)) >= len2(v2(B, cen)) ? [A, B] : [B, A], u = unit2(v2(far[1], far[0])), tw = c.measureText(label).width;
+    const ax = far[0][0] + u[0] * 12, ay = far[0][1] + u[1] * 12, ox = u[0] < -0.3 ? ax - tw : u[0] > 0.3 ? ax : ax - tw / 2, oy = u[1] > 0.3 ? ay + fs : u[1] < -0.3 ? ay : ay + fs / 2;
+    c.lineWidth = 5; c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(label, ox, oy); c.fillStyle = '#f5c400'; c.fillText(label, ox, oy);
+  }
+  const D = median(results.map(r => r.P.D));
+  $('meta').textContent = `ใช้ ${results.length} เฟรม จาก ${tries} ครั้งที่ลอง · กล้องสูงจากกระดาษ ~${(D / 10).toFixed(0)} ซม. · ภาพ ${W}×${H}`;
+  lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
+  window.__result = {summary: sum, frames: results.length, D};
+  $('live').hidden = true; $('res').hidden = false;
+  window.scrollTo(0, 0);
+}
+
+$('start').addEventListener('click', start);
+$('measure').addEventListener('click', () => capture().catch(e => { capturing = false; $('status').textContent = 'ผิดพลาด: ' + e.message; running = true; loop(); }));
+$('again').addEventListener('click', () => { $('res').hidden = true; $('live').hidden = false; $('status').textContent = 'วางมือบนกระดาษ A4 ให้เห็นกระดาษทั้งแผ่น'; running = true; loop(); });
+$('copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(lastText); $('copied').textContent = 'คัดลอกแล้ว'; } catch (e) { $('copied').textContent = 'คัดลอกไม่ได้'; } });
+}
+</script>
+</body>
+</html>
