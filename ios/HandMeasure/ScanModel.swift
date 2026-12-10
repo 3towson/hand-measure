@@ -193,6 +193,10 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         guard straight else { message = "เหยียดนิ้วให้ตรง และให้มือนิ่ง"; return }
         guard case .normal = frame.camera.trackingState else { message = "ขยับมือถือช้าลง"; return }
         guard let g = guide else { message = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ"; return }
+        if let lift = palmHeight(frame: frame, hand: hand, W: W, H: H), lift > 0.06 {
+            message = String(format: "วางมือให้แนบโต๊ะ ตอนนี้มือลอยราว %.0f ซม. และอย่าพลิกมือระหว่างสแกน", Double(lift - 0.03) * 100)
+            return
+        }
 
         if let z = g.zone, let w = writer, (counts[z] ?? 0) < z.cap, w.inFlight < 2, frame.timestamp - lastSaveTime > 0.25 {
             if w.add(frame: frame, hand: hand) {
@@ -250,6 +254,37 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         }
         let ok = raw == .center || tilt >= raw.minTilt
         return Guide(tilt: tilt, zone: ok ? raw : nil, zoneRaw: raw)
+    }
+
+    /// Height (metres) of the palm surface above the table: depth at the palm centre against ARKit's estimate of
+    /// the table just beyond the fingertips. A lifted or turning hand gives far more than the 3–4 cm of a resting one.
+    private func palmHeight(frame: ARFrame, hand: [CGPoint], W: CGFloat, H: CGFloat) -> Float? {
+        guard let depth = frame.sceneDepth?.depthMap else { return nil }
+        let centre = CGPoint(x: (hand[0].x + hand[5].x + hand[9].x + hand[13].x + hand[17].x) / 5,
+                             y: (hand[0].y + hand[5].y + hand[9].y + hand[13].y + hand[17].y) / 5)
+        CVPixelBufferLockBaseAddress(depth, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(depth, .readOnly) }
+        let dw = CVPixelBufferGetWidth(depth), dh = CVPixelBufferGetHeight(depth), bpr = CVPixelBufferGetBytesPerRow(depth)
+        guard let base = CVPixelBufferGetBaseAddress(depth) else { return nil }
+        let j = min(dw - 1, max(0, Int(centre.x / W * CGFloat(dw)))), i = min(dh - 1, max(0, Int(centre.y / H * CGFloat(dh))))
+        let z = base.advanced(by: i * bpr).assumingMemoryBound(to: Float32.self)[j]
+        guard z > 0.1, z < 1.5 else { return nil }
+        let k = frame.camera.intrinsics
+        let fx = k.columns.0.x, fy = k.columns.1.y, cx = k.columns.2.x, cy = k.columns.2.y
+        // ARKit camera space: x right, y up, looking along -z
+        let pc = simd_float4((Float(centre.x) - cx) / fx * z, -(Float(centre.y) - cy) / fy * z, -z, 1)
+        let palm = frame.camera.transform * pc
+        var ys: [Float] = []
+        for (a, b) in [(9, 12), (5, 8), (17, 20)] {
+            let tip = hand[b], mcp = hand[a]
+            let p = CGPoint(x: tip.x + (tip.x - mcp.x) * 0.5, y: tip.y + (tip.y - mcp.y) * 0.5)
+            guard p.x > 0, p.y > 0, p.x < W, p.y < H else { continue }
+            let q = frame.raycastQuery(from: CGPoint(x: p.x / W, y: p.y / H), allowing: .estimatedPlane, alignment: .horizontal)
+            if let r = session.raycast(q).first { ys.append(r.worldTransform.columns.3.y) }
+        }
+        guard !ys.isEmpty else { return nil }
+        let table = ys.sorted()[ys.count / 2]
+        return palm.y - table
     }
 
     /// Largest bend (degrees) between the first and the last part of the four fingers, as in the web page.

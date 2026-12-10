@@ -86,6 +86,7 @@ final class ScanWriter {
         let K: [Double] = [Double(k.columns.0.x), Double(k.columns.1.y), Double(k.columns.2.x), Double(k.columns.2.y)]
         let look: [Double] = [Double(-tr.columns.2.x), Double(-tr.columns.2.y), Double(-tr.columns.2.z)]
         let lm: [[Double]] = hand.map { [Double($0.x), Double($0.y)] }
+        let pose: [Double] = [tr.columns.0, tr.columns.1, tr.columns.2, tr.columns.3].flatMap { [Double($0.x), Double($0.y), Double($0.z), Double($0.w)] }
         let t = frame.timestamp
         let w = CVPixelBufferGetWidth(image), h = CVPixelBufferGetHeight(image)
         let name = String(format: "%03d", count)
@@ -99,7 +100,7 @@ final class ScanWriter {
             if let jpg = self.ci.jpegRepresentation(of: ciImage, colorSpace: space, options: opts) {
                 try? jpg.write(to: self.dir.appendingPathComponent("f\(name).jpg"))
                 try? depthData.write(to: self.dir.appendingPathComponent("d\(name).bin"))
-                var entry: [String: Any] = ["jpg": "f\(name).jpg", "depth": "d\(name).bin", "K": K, "look": look, "lm": lm, "t": t]
+                var entry: [String: Any] = ["jpg": "f\(name).jpg", "depth": "d\(name).bin", "K": K, "look": look, "pose": pose, "lm": lm, "t": t]
                 if let c = confData {
                     try? c.write(to: self.dir.appendingPathComponent("c\(name).bin"))
                     entry["conf"] = "c\(name).bin"
