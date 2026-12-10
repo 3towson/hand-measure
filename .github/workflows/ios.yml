@@ -1,0 +1,49 @@
+name: Build iOS app
+
+on:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: mkdir -p Support && xcodegen generate
+
+      - name: Build (unsigned)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project HandMeasure.xcodeproj -scheme HandMeasure -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1 || { grep -E "error:|fatal" build.log | sort -u | head -80; tail -60 build.log; exit 1; }
+          grep -E "warning:" build.log | sort -u | head -40 || true
+
+      - name: Package IPA
+        working-directory: ios
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          zip -qry HandMeasure.ipa Payload
+          ls -la HandMeasure.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandMeasure-ipa
+          path: ios/HandMeasure.ipa
+          retention-days: 30

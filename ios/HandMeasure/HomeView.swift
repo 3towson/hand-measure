@@ -1,0 +1,79 @@
+import SwiftUI
+import ARKit
+
+struct HomeView: View {
+    @AppStorage("palmUp") private var palmUp = true
+    @State private var showScan = false
+    @State private var scans: [URL] = []
+    private let supported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Picker("วางมือแบบ", selection: $palmUp) {
+                        Text("หงายมือ").tag(true)
+                        Text("คว่ำมือ").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                    Button {
+                        showScan = true
+                    } label: {
+                        Label("เริ่มสแกนมือ", systemImage: "hand.raised.fingers.spread")
+                            .font(.headline)
+                    }
+                    .disabled(!supported)
+                } footer: {
+                    if !supported {
+                        Text("เครื่องนี้ไม่มี LiDAR ต้องใช้ iPhone รุ่น Pro (12 Pro ขึ้นไป)")
+                    } else {
+                        Text(palmUp ? "หงายมือ: วัดความยาวมือจากรอยพับข้อมือ" : "คว่ำมือ: ใช้จุดข้อมือจากตัวติดตามมือ")
+                    }
+                }
+
+                Section("วิธีสแกน") {
+                    Label("วางมือบนโต๊ะสีเข้ม แนบโต๊ะ นิ้วเหยียดตรง กางนิ้วให้มีช่องว่าง", systemImage: "1.circle")
+                    Label("ถือมือถือเหนือมือราว 30 ซม. ให้เห็นทั้งมือและข้อมือ", systemImage: "2.circle")
+                    Label("กด เริ่มสแกน แล้วทำตามข้อความบนจอ: ตรงกลาง → ฝั่งนิ้วโป้ง → ฝั่งนิ้วก้อย → ฝั่งปลายนิ้ว → ฝั่งข้อมือ", systemImage: "3.circle")
+                    Label("มือต้องนิ่งตลอด แอปจะจบเองเมื่อเก็บครบทุกมุม", systemImage: "4.circle")
+                }
+                .font(.subheadline)
+
+                Section("การสแกนที่บันทึกไว้") {
+                    if scans.isEmpty {
+                        Text("ยังไม่มี").foregroundStyle(.secondary)
+                    }
+                    ForEach(scans, id: \.self) { url in
+                        NavigationLink(value: url) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(url.lastPathComponent.replacingOccurrences(of: "_", with: " "))
+                                    .font(.body.monospacedDigit())
+                                if let s = ScanStore.summary(of: url) {
+                                    Text(s).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .onDelete { idx in
+                        for i in idx { try? FileManager.default.removeItem(at: scans[i]) }
+                        reload()
+                    }
+                }
+            }
+            .navigationTitle("วัดมือ")
+            .navigationDestination(for: URL.self) { url in
+                ResultView(scanURL: url)
+            }
+            .fullScreenCover(isPresented: $showScan, onDismiss: reload) {
+                NavigationStack {
+                    ScanView(palmUp: palmUp)
+                }
+            }
+            .onAppear(perform: reload)
+        }
+    }
+
+    private func reload() {
+        scans = ScanStore.list()
+    }
+}

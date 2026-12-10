@@ -1,0 +1,139 @@
+import Foundation
+import ARKit
+import CoreImage
+import ImageIO
+
+/// Where scans live: Documents/Scans/<date>/ (visible in the Files app because UIFileSharingEnabled is on).
+enum ScanStore {
+    static var root: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent("Scans", isDirectory: true)
+    }
+
+    static func list() -> [URL] {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey], options: [.skipsHiddenFiles]) else { return [] }
+        return items
+            .filter { fm.fileExists(atPath: $0.appendingPathComponent("manifest.json").path) }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+    /// First line of the saved result ("hand_length\tความยาวมือ\t182.1") turned into a short label.
+    static func summary(of dir: URL) -> String? {
+        guard let text = try? String(contentsOf: dir.appendingPathComponent("result.txt"), encoding: .utf8) else { return nil }
+        for line in text.split(separator: "\n") {
+            let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
+            if parts.count >= 3, parts[0] == "hand_length", !parts[2].isEmpty { return "ความยาวมือ \(parts[2]) มม." }
+        }
+        return nil
+    }
+
+    /// Zip a scan folder (the system makes the archive) so it can be shared.
+    static func zip(_ dir: URL) -> URL? {
+        var result: URL?
+        var error: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: dir, options: [.forUploading], error: &error) { zipURL in
+            let dest = FileManager.default.temporaryDirectory.appendingPathComponent("scan-" + dir.lastPathComponent + ".zip")
+            try? FileManager.default.removeItem(at: dest)
+            do { try FileManager.default.copyItem(at: zipURL, to: dest); result = dest } catch { result = nil }
+        }
+        return result
+    }
+}
+
+/// Copies the rows of a single-plane pixel buffer (depth Float32 or confidence UInt8) into tightly packed Data.
+func copyPixels(_ pb: CVPixelBuffer, bytesPerPixel: Int) -> (Data, Int, Int) {
+    CVPixelBufferLockBaseAddress(pb, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+    let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb), bpr = CVPixelBufferGetBytesPerRow(pb)
+    guard let base = CVPixelBufferGetBaseAddress(pb) else { return (Data(), w, h) }
+    var data = Data(capacity: w * h * bytesPerPixel)
+    for y in 0..<h {
+        let row = base.advanced(by: y * bpr).assumingMemoryBound(to: UInt8.self)
+        data.append(row, count: w * bytesPerPixel)
+    }
+    return (data, w, h)
+}
+
+/// Writes captured frames of one scan: JPEG colour image, Float32 depth (metres), UInt8 confidence,
+/// camera intrinsics, viewing direction and the 21 hand points, then manifest.json at the end.
+final class ScanWriter {
+    let dir: URL
+    private let queue = DispatchQueue(label: "scan.writer", qos: .userInitiated)
+    private let ci = CIContext()
+    private var entries: [[String: Any]] = []          // only touched on `queue`
+    private var imageW = 0, imageH = 0, depthW = 0, depthH = 0
+    private(set) var inFlight = 0                       // only touched on the main thread
+    private var count = 0
+
+    init() throws {
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        dir = ScanStore.root.appendingPathComponent(fmt.string(from: Date()), isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    /// Call on the main thread. Returns false when the frame has no depth.
+    @discardableResult
+    func add(frame: ARFrame, hand: [CGPoint]) -> Bool {
+        guard let sd = frame.sceneDepth else { return false }
+        let image = frame.capturedImage
+        let (depthData, dw, dh) = copyPixels(sd.depthMap, bytesPerPixel: 4)
+        let confData = sd.confidenceMap.map { copyPixels($0, bytesPerPixel: 1).0 }
+        let k = frame.camera.intrinsics
+        let tr = frame.camera.transform
+        let K: [Double] = [Double(k.columns.0.x), Double(k.columns.1.y), Double(k.columns.2.x), Double(k.columns.2.y)]
+        let look: [Double] = [Double(-tr.columns.2.x), Double(-tr.columns.2.y), Double(-tr.columns.2.z)]
+        let lm: [[Double]] = hand.map { [Double($0.x), Double($0.y)] }
+        let t = frame.timestamp
+        let w = CVPixelBufferGetWidth(image), h = CVPixelBufferGetHeight(image)
+        let name = String(format: "%03d", count)
+        count += 1
+        inFlight += 1
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            let ciImage = CIImage(cvPixelBuffer: image)
+            let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+            let opts: [CIImageRepresentationOption: Any] = [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.92]
+            if let jpg = self.ci.jpegRepresentation(of: ciImage, colorSpace: space, options: opts) {
+                try? jpg.write(to: self.dir.appendingPathComponent("f\(name).jpg"))
+                try? depthData.write(to: self.dir.appendingPathComponent("d\(name).bin"))
+                var entry: [String: Any] = ["jpg": "f\(name).jpg", "depth": "d\(name).bin", "K": K, "look": look, "lm": lm, "t": t]
+                if let c = confData {
+                    try? c.write(to: self.dir.appendingPathComponent("c\(name).bin"))
+                    entry["conf"] = "c\(name).bin"
+                }
+                self.entries.append(entry)
+                self.imageW = w; self.imageH = h; self.depthW = dw; self.depthH = dh
+            }
+            DispatchQueue.main.async { self.inFlight -= 1 }
+        }
+        return true
+    }
+
+    func finish(palmUp: Bool, completion: @escaping (URL?) -> Void) {
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            let manifest: [String: Any] = [
+                "version": 1,
+                "palmUp": palmUp,
+                "device": "iPhone",
+                "image": ["w": self.imageW, "h": self.imageH],
+                "depth": ["w": self.depthW, "h": self.depthH, "unit": "m"],
+                "frames": self.entries,
+            ]
+            var ok = false
+            if !self.entries.isEmpty, let data = try? JSONSerialization.data(withJSONObject: manifest, options: []) {
+                ok = (try? data.write(to: self.dir.appendingPathComponent("manifest.json"))) != nil
+            }
+            let dir = self.dir
+            DispatchQueue.main.async { completion(ok ? dir : nil) }
+        }
+    }
+
+    func discard() {
+        let dir = self.dir
+        queue.async { try? FileManager.default.removeItem(at: dir) }
+    }
+}
