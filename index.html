@@ -2,135 +2,330 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>วัดมือสด</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>วัดมือด้วย LiDAR</title>
+<meta name="x-note" content="เครื่องมือวัดขนาดมือจากวิดีโอ LiDAR ของ iPhone ที่อัดด้วยแอป Stray Scanner เลือกไฟล์ zip แล้วหน้าเว็บจะติดตามมือทุกเฟรมและวัดความยาวมือ ความกว้างมือ ความยาว ความกว้าง ความหนา และเส้นรอบนิ้ว พร้อมช่องใส่ค่าที่วัดด้วยสายวัดเพื่อดูความคลาด หน้าตาเป็นแผ่นวัดบนพื้นเขียวเข้มแบบแผ่นรองตัด">
 <style>
-/* วัดมือสด — Hand × Mouse Fit
-   กล้องหลังแบบสด + จุดข้อนิ้ว 21 จุด (MediaPipe Hands) + กระดาษ A4 เป็นตัวบอกขนาดจริง
-   กด "วัด" เพื่อเก็บ 10 เฟรม แล้ววัดความยาวมือ ความกว้างมือ ความยาวและความกว้างแต่ละนิ้ว เป็นมิลลิเมตร */
-:root{--bg:#0d1512;--panel:#14211c;--ink:#eef3ef;--mute:#9fb2a8;--line:#2a3a33;--acc:#f5c400;--ok:#39d96b;--bad:#ff6b5e}
+/* VOICE: workshop measuring tool, calm and exact.
+   IDEA: a green self-healing cutting mat with a millimetre grid; results read like a caliper slip.
+   PICTURE: the measured frame itself with yellow measurement lines, large.
+   COLOUR+TYPE: mat green #17463a, paper #f4f1e8, caliper yellow #f5c400; IBM Plex Sans Thai + IBM Plex Mono numbers.
+   LAYOUT: one column on phones: header, file step, picture, table; picture beside table above 900px. */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap');
+:root{color-scheme:light dark;--mat:#17463a;--mat2:#0f3329;--grid:rgba(255,255,255,.07);--paper:light-dark(#f4f1e8,#16201c);--card:light-dark(#fffdf7,#1d2a25);--ink:light-dark(#18211d,#e9efe9);--mute:light-dark(#5d6a63,#9db0a6);--line:light-dark(#ddd8c8,#2f3f38);--yel:#f5c400;--good:light-dark(#1d7a3e,#5fd08a);--mid:light-dark(#9a6400,#f0b545);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,"Sukhumvit Set","Noto Sans Thai",Tahoma,sans-serif}
-button{font:inherit}
-.wrap{max-width:900px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 16px max(20px,env(safe-area-inset-bottom))}
-h1{font-size:30px;line-height:1.1;margin:8px 0 6px}
-p{margin:6px 0}
-.mute{color:var(--mute);font-size:14px}
-ol{padding-inline-start:22px;margin:10px 0}li{margin:6px 0}
-.btn{appearance:none;border:0;border-radius:12px;background:var(--acc);color:#1a1a10;font-weight:700;padding:14px 22px;min-height:50px;cursor:pointer}
-.btn:disabled{opacity:.4}
-.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
-.err{color:var(--bad);margin-top:10px}
-#stage{position:relative;background:#000;border-radius:14px;overflow:hidden;margin-top:6px}
-#stage video,#stage canvas{display:block;width:100%;height:auto}
-#stage canvas{position:absolute;inset:0;height:100%}
-.chips{position:absolute;left:8px;top:8px;display:flex;flex-wrap:wrap;gap:6px}
-.chip{background:rgba(0,0,0,.6);border:1px solid #444;border-radius:20px;padding:3px 10px;font-size:13px}
-.chip.on{border-color:var(--ok);color:var(--ok)}
-.livebox{position:absolute;right:8px;top:8px;background:rgba(0,0,0,.6);border-radius:10px;padding:6px 10px;font-size:14px;text-align:right}
-.livebox b{font-size:20px;color:var(--acc);font-variant-numeric:tabular-nums}
-.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
-#prog{height:6px;background:var(--line);border-radius:4px;overflow:hidden;flex:1 1 120px}#prog i{display:block;height:100%;width:0;background:var(--acc)}
-#res canvas{width:100%;height:auto;border-radius:12px;background:#000;display:block}
-table{border-collapse:collapse;width:100%;margin-top:12px;font-size:15px}
-th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
-th{color:var(--mute);font-size:13px;font-weight:600}
-td.v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:17px}
-.grp td{background:#1b2b25;font-weight:700;font-size:14px}
-td input{width:84px;padding:6px;border:1px solid var(--line);border-radius:8px;background:#0f1a16;color:var(--ink);font-size:16px}
-.how{color:var(--mute);font-size:12.5px}
-.good{color:var(--ok);font-weight:700}.mid{color:#f0b545;font-weight:700}.badc{color:var(--bad);font-weight:700}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:14px}
-[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 'IBM Plex Sans Thai',Tahoma,sans-serif;overflow-x:clip}
+.num,td.v{font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<div class="wrap">
-<section id="intro">
-<h1>วัดมือสดด้วยกล้อง</h1>
-<p class="mute">ติดตามมือ 21 จุดแบบสด แล้ววัดเป็นมิลลิเมตรโดยใช้กระดาษ A4 เป็นตัวบอกขนาดจริง ภาพประมวลผลในเครื่องนี้เท่านั้น</p>
+<style>
+header{background:var(--mat);color:#f4f1e8;background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:20px 20px;padding:clamp(22px,4vw,44px) max(5vw,16px) 26px}
+header h1{font-size:clamp(28px,5vw,44px);line-height:1.08;margin:0 0 8px;text-wrap:balance}
+header p{margin:0;max-width:62ch;color:#cfe0d6}
+.wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,14px)}
+.step{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:18px 0}
+.step h2{font-size:19px;margin:0 0 10px}
+.pick{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{appearance:none;border:0;border-radius:10px;background:var(--yel);color:#1b1b12;font:600 16px/1 inherit;padding:14px 20px;min-height:48px;cursor:pointer}
+.btn:focus-visible{outline:3px solid var(--mat);outline-offset:2px}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;width:0;background:var(--yel);transition:width .3s}
+#status{color:var(--mute);margin-top:8px;font-size:15px}
+details{margin-top:6px}summary{cursor:pointer;font-weight:600;min-height:32px}
+ol{margin:8px 0 0;padding-inline-start:22px}li{margin:4px 0}
+</style>
+<header><div class="wrap" style="padding:0">
+<h1>วัดมือด้วย LiDAR ของ iPhone</h1>
+<p>เลือกไฟล์ที่อัดด้วยแอป Stray Scanner หน้านี้จะติดตามมือในทุกเฟรม ใช้ความลึกจาก LiDAR หาพื้นโต๊ะและระยะจริง แล้ววัดเป็นมิลลิเมตร ทุกอย่างประมวลผลในเครื่องนี้ ไม่ส่งภาพไปที่ไหน</p>
+</div></header>
+<main class="wrap">
+<section class="step">
+<h2>1. อัดมือด้วยแอป Stray Scanner</h2>
+<details><summary>วิธีอัดให้วัดได้แม่น</summary>
 <ol>
-<li>วางกระดาษ A4 บนโต๊ะสีเข้ม (โต๊ะต้องไม่ขาว)</li>
-<li>วางมือขวาราบบนกระดาษตามแนวยาว กางนิ้วเล็กน้อยไม่ให้นิ้วชิดกัน เห็นมุมกระดาษครบ 4 มุม</li>
-<li>ถือมือถือเหนือกระดาษ 35–50 ซม. หน้าจอขนานกับโต๊ะ ให้เห็นกระดาษทั้งแผ่น</li>
-<li>เมื่อขึ้นเขียวครบ 3 ช่อง กด "เริ่มสแกน" แล้วค่อย ๆ เลื่อนมือถือวนรอบมือ (ซ้าย ขวา บน ล่าง) โดยหันกล้องกลับมาที่มือเสมอ ให้วงกลมด้านล่างจอเขียวครบทุกช่อง คล้ายสแกนหน้าตอนเปิดบัญชีธนาคาร ใช้เวลาราว 15–30 วินาที มือที่วางอยู่ต้องนิ่ง</li>
-<li>ห้องมืดหรือภาพเบลอ กด "เปิดไฟแฟลช" (ถ้าเครื่องรองรับ) ไฟช่วยให้ภาพคมขึ้นตอนเลื่อนมือถือ</li>
-</ol>
-<button class="btn" id="start" type="button">เปิดกล้อง</button>
-<div class="err" id="err" role="alert"></div>
+<li>ปูผ้าหรือแผ่นรองสีเรียบที่ตัดกับสีผิว เช่น ดำหรือน้ำเงินเข้ม แสงสว่างพอ</li>
+<li>วางมือราบบนโต๊ะ กางนิ้วเล็กน้อยไม่ให้นิ้วชิดกัน กางนิ้วโป้งออก ให้เห็นข้อมือ</li>
+<li>ถือ iPhone เหนือมือ 30–40 ซม. หน้าจอขนานกับโต๊ะ มือทั้งมืออยู่กลางภาพ</li>
+<li>อัดประมาณ 10 วินาที ขยับมือถือช้า ๆ เล็กน้อย มือที่วัดอยู่นิ่ง</li>
+<li>เปิดแอป Files → เลือกดู → On My iPhone → Stray Scanner → กดค้างที่โฟลเดอร์ที่เพิ่งอัด → Compress จะได้ไฟล์ .zip</li>
+</ol></details>
+</section>
+<section class="step">
+<h2>2. เลือกไฟล์ .zip แล้ววัด</h2>
+<div class="pick">
+<label class="btn" for="file" tabindex="0" id="pickBtn">เลือกไฟล์ zip</label>
+<input type="file" id="file" accept=".zip,application/zip">
+<span id="fname" class="num" style="color:var(--mute)"></span>
+</div>
+<div class="bar" aria-hidden="true"><i id="prog"></i></div>
+<div id="status" role="status">ยังไม่ได้เลือกไฟล์</div>
 </section>
 
-<section id="live" hidden>
-<div id="stage">
-<video id="video" playsinline muted autoplay></video>
-<canvas id="ov"></canvas>
-<div class="chips"><span class="chip" id="cHand">มือ</span><span class="chip" id="cPaper">กระดาษ A4</span><span class="chip" id="cStraight">นิ้วเหยียด</span></div>
-<div class="livebox" id="livebox" hidden>ยาวมือ ≈<br><b id="liveLen">–</b> <span class="mute">ซม.</span></div>
+<style>
+#out{display:none}
+.res{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin:18px 0}
+@media(min-width:900px){.res{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
+.shot{background:var(--mat2);border-radius:14px;padding:10px;color:#cfe0d6;font-size:14px}
+.shot canvas{width:100%;height:auto;display:block;border-radius:8px}
+.cap{margin:8px 4px 2px}
+.meta{font-size:14px;color:var(--mute);margin:4px 0 0}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.v,th.v{text-align:right;white-space:nowrap}
+.how{font-size:13px;color:var(--mute)}
+td input{width:86px;font:16px 'IBM Plex Mono',monospace;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink)}
+.good{color:var(--good);font-weight:600}.mid{color:var(--mid);font-weight:600}.bad{color:var(--bad);font-weight:600}
+.grp td{background:light-dark(#efeadb,#22312b);font-weight:700;font-size:14px}
+.note{font-size:14px;color:var(--mute);line-height:1.7}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 0;border-bottom:1px solid var(--line)}.stack td{border:0;padding:2px 0}.stack td.lab{grid-column:1/-1}.stack tr.grp{display:block}.stack td.rng,.stack td.n{display:none}}
+</style>
+<section id="out">
+<div class="res">
+<div class="shot"><canvas id="cv" width="10" height="10" aria-label="เฟรมที่ดีที่สุดพร้อมเส้นวัด"></canvas>
+<p class="cap">สีเขียว = พื้นที่ที่คิดว่าเป็นมือ · เส้นเหลือง = ตำแหน่งที่วัด</p></div>
+<div><div class="shot"><canvas id="hv" width="10" height="10" aria-label="ความสูงเหนือโต๊ะจาก LiDAR"></canvas>
+<p class="cap">ความสูงเหนือโต๊ะจาก LiDAR: น้ำเงิน 0 มม. → แดง 30 มม.</p></div>
+<p class="meta" id="meta"></p>
+<div class="pick" style="margin-top:12px"><button class="btn ghost" id="copy" type="button">คัดลอกผลทั้งหมด</button><span id="copied" class="meta"></span></div>
 </div>
-<div class="bar"><button class="btn" id="measure" type="button" disabled>เริ่มสแกน</button><button class="btn ghost" id="finish" type="button" hidden disabled>เสร็จ</button><button class="btn ghost" id="torch" type="button">เปิดไฟแฟลช</button><div id="prog"><i id="progi"></i></div></div>
-<div class="mute" id="status" role="status">กำลังโหลดตัวติดตามมือ…</div>
+</div>
+<div class="step" style="padding:10px 14px">
+<table class="stack"><thead><tr><th>ค่าที่วัด</th><th class="v">ได้ (มม.)</th><th class="v rng">ช่วงกลาง 50%</th><th class="v n">เฟรม</th><th>วัดเอง</th><th class="v">คลาด</th></tr></thead><tbody id="tb"></tbody></table>
+<p class="note">ใส่ค่าที่วัดด้วยสายวัดหรือเวอร์เนียในช่อง "วัดเอง" เพื่อดูความคลาด: <span class="good">≤ 2 มม.</span> · <span class="mid">≤ 5 มม.</span> · <span class="bad">&gt; 5 มม.</span></p>
+</div>
+<div class="step note">
+<b>อ่านผลอย่างไร</b><br>
+• ความยาวและความกว้างคำนวณจากภาพสีความละเอียดสูง ใช้ LiDAR แค่บอกระยะและพื้นโต๊ะ จึงควรแม่นที่สุด<br>
+• ความหนานิ้วและฝ่ามือได้จาก LiDAR โดยตรง ซึ่งละเอียดราว 2 มม. ต่อจุดและเกลี่ยขอบวัตถุเล็ก ค่ามักต่ำกว่าจริง เส้นรอบนิ้วจึงคลาดตามไปด้วย<br>
+• จุดข้อนิ้วจาก AI อยู่ในเนื้อ ไม่ตรงรอยพับผิวหนัง ถ้าความยาวคลาดเท่า ๆ กันทุกครั้ง แปลว่าต้องปรับเทียบ<br>
+• ช่องที่ขึ้น — แปลว่าวัดไม่ได้ เช่น นิ้วชิดกันหรือนิ้วออกนอกภาพ ให้อัดใหม่โดยกางนิ้วเล็กน้อย
+</div>
 </section>
+</main>
 
-<section id="res" hidden>
-<div class="bar"><button class="btn" id="again" type="button">วัดใหม่</button><button class="btn ghost" id="copy" type="button">คัดลอกผล</button><span class="mute" id="copied"></span></div>
-<canvas id="shot" width="10" height="10" aria-label="เฟรมที่วัดพร้อมเส้นวัด"></canvas>
-<p class="mute" id="meta"></p>
-<div class="card" style="padding:6px 10px">
-<table><thead><tr><th>ค่าที่วัด</th><th style="text-align:right">ได้ (มม.)</th><th>วัดเอง</th><th style="text-align:right">คลาด</th></tr></thead><tbody id="tb"></tbody></table>
-</div>
-<div class="card mute">
-• ใส่ค่าที่วัดด้วยสายวัดหรือเวอร์เนียในช่อง "วัดเอง" เพื่อดูความคลาด: <span class="good">≤ 2 มม.</span> · <span class="mid">≤ 5 มม.</span> · <span class="badc">&gt; 5 มม.</span><br>
-• ความหนาและเส้นรอบนิ้วคำนวณจากความกว้างที่เห็นในหลายมุม (ยิ่งเอียงหลายมุมยิ่งดี) ยังเป็นค่าทดลอง ควรเทียบกับเวอร์เนียหรือเชือก<br>• "±" คือความต่างของค่าระหว่างเฟรม ยิ่งน้อยยิ่งนิ่ง<br>
-• ช่องที่ขึ้น — แปลว่าวัดไม่ได้ เช่น นิ้วชิดกัน ให้กางนิ้วเล็กน้อยแล้ววัดใหม่
-</div>
-</section>
-</div>
-
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
-const MP_VER = '0.4.1675469240';
-const MP_BASE = /[?&]mp=local/.test(location.search) ? '' : `https://cdn.jsdelivr.net/npm/@mediapipe/hands@${MP_VER}/`;
+const statusEl = $('status'), progEl = $('prog');
+const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
 const FINGERS = {thumb: [1, 2, 3, 4], index: [5, 6, 7, 8], middle: [9, 10, 11, 12], ring: [13, 14, 15, 16], little: [17, 18, 19, 20]};
 const TH = {thumb: 'นิ้วโป้ง', index: 'นิ้วชี้', middle: 'นิ้วกลาง', ring: 'นิ้วนาง', little: 'นิ้วก้อย'};
 const SHORT = {thumb: 'T', index: 'I', middle: 'M', ring: 'R', little: 'L'};
-const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [0, 17], [17, 18], [18, 19], [19, 20]];
-const A4 = [297, 210];
-const LONG_FOV_DEG = 66;           // horizontal field of view of the long image side, iPhone main camera video (approximate)
+const MP_FILES = {'hands.binarypb': 'mp_hands_graph.wasm', 'hand_landmark_full.tflite': 'mp_hand_landmark_full.wasm', 'hands_solution_packed_assets.data': 'mp_hands_assets.wasm'};
 
-// ---------------------------------------------------------------- small maths
+// ------------------------------------------------------------------ zip (central directory, entries read on demand)
+async function openZip(file) {
+  const tailLen = Math.min(file.size, 70000);
+  const tail = new DataView(await file.slice(file.size - tailLen).arrayBuffer());
+  let e = -1;
+  for (let i = tailLen - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('ไม่ใช่ไฟล์ zip');
+  let cdSize = tail.getUint32(e + 12, true), cdOff = tail.getUint32(e + 16, true);
+  if (cdOff === 0xffffffff || cdSize === 0xffffffff) {           // zip64
+    const loc = e - 20;
+    if (loc >= 0 && tail.getUint32(loc, true) === 0x07064b50) {
+      const recOff = Number(tail.getBigUint64(loc + 8, true));
+      const rec = new DataView(await file.slice(recOff, recOff + 56).arrayBuffer());
+      cdSize = Number(rec.getBigUint64(40, true)); cdOff = Number(rec.getBigUint64(48, true));
+    }
+  }
+  const cd = new DataView(await file.slice(cdOff, cdOff + cdSize).arrayBuffer());
+  const dec = new TextDecoder();
+  const entries = new Map();
+  for (let p = 0; p + 46 <= cd.byteLength && cd.getUint32(p, true) === 0x02014b50;) {
+    const method = cd.getUint16(p + 10, true);
+    let csize = cd.getUint32(p + 20, true), usize = cd.getUint32(p + 24, true), off = cd.getUint32(p + 42, true);
+    const nl = cd.getUint16(p + 28, true), xl = cd.getUint16(p + 30, true), cl = cd.getUint16(p + 32, true);
+    const name = dec.decode(new Uint8Array(cd.buffer, p + 46, nl));
+    let x = p + 46 + nl;
+    const xe = x + xl;
+    while (x + 4 <= xe) {                                           // zip64 extra field
+      const id = cd.getUint16(x, true), sz = cd.getUint16(x + 2, true);
+      if (id === 1) {
+        let q = x + 4;
+        if (usize === 0xffffffff) { usize = Number(cd.getBigUint64(q, true)); q += 8; }
+        if (csize === 0xffffffff) { csize = Number(cd.getBigUint64(q, true)); q += 8; }
+        if (off === 0xffffffff) { off = Number(cd.getBigUint64(q, true)); }
+      }
+      x += 4 + sz;
+    }
+    if (!name.startsWith('__MACOSX/')) entries.set(name, {method, csize, usize, off});
+    p = xe + cl;
+  }
+  async function blob(name, type) {
+    const en = entries.get(name);
+    if (!en) return null;
+    const lh = new DataView(await file.slice(en.off, en.off + 30).arrayBuffer());
+    const start = en.off + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+    const raw = file.slice(start, start + en.csize);
+    if (en.method === 0) return new Blob([raw], {type: type || ''});
+    if (en.method !== 8) throw new Error('zip ใช้การบีบอัดแบบที่ไม่รองรับ');
+    return new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw')), {headers: {'Content-Type': type || ''}}).blob();
+  }
+  return {entries, blob, bytes: async n => new Uint8Array(await (await blob(n)).arrayBuffer()), text: async n => (await blob(n)).text()};
+}
+
+// ------------------------------------------------------------------ PNG (8/16-bit grayscale)
+async function decodePNG(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let p = 8, w = 0, h = 0, bd = 8, ct = 0;
+  const parts = [];
+  while (p < u8.length) {
+    const len = dv.getUint32(p), type = String.fromCharCode(u8[p + 4], u8[p + 5], u8[p + 6], u8[p + 7]);
+    if (type === 'IHDR') { w = dv.getUint32(p + 8); h = dv.getUint32(p + 12); bd = u8[p + 16]; ct = u8[p + 17]; }
+    else if (type === 'IDAT') parts.push(u8.subarray(p + 8, p + 8 + len));
+    else if (type === 'IEND') break;
+    p += 12 + len;
+  }
+  if (ct !== 0) throw new Error('PNG ไม่ใช่ภาพขาวดำ');
+  const z = new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  const bpp = bd === 16 ? 2 : 1, stride = w * bpp;
+  const out = new Uint8Array(h * stride);
+  for (let y = 0; y < h; y++) {
+    const f = z[y * (stride + 1)], src = y * (stride + 1) + 1, row = y * stride, prev = row - stride;
+    for (let i = 0; i < stride; i++) {
+      const a = i >= bpp ? out[row + i - bpp] : 0, b = y ? out[prev + i] : 0, c = (y && i >= bpp) ? out[prev + i - bpp] : 0;
+      let v = z[src + i];
+      if (f === 1) v += a; else if (f === 2) v += b; else if (f === 3) v += (a + b) >> 1;
+      else if (f === 4) { const pp = a + b - c, pa = Math.abs(pp - a), pb = Math.abs(pp - b), pc = Math.abs(pp - c); v += (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c); }
+      out[row + i] = v & 255;
+    }
+  }
+  const data = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) data[i] = bd === 16 ? (out[2 * i] << 8) | out[2 * i + 1] : out[i];
+  return {w, h, data};
+}
+
+// ------------------------------------------------------------------ small maths
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = a => Math.hypot(...a), dist3 = (a, b) => norm(sub(a, b));
 const v2 = (a, b) => [b[0] - a[0], b[1] - a[1]], len2 = a => Math.hypot(a[0], a[1]);
-const unit2 = a => { const l = len2(a) || 1; return [a[0] / l, a[1] / l]; };
 const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const unit2 = a => { const l = len2(a) || 1; return [a[0] / l, a[1] / l]; };
 const median = a => { const s = [...a].sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : NaN; };
 const pct = (a, q) => { const s = [...a].sort((x, y) => x - y); if (!s.length) return NaN; const i = (s.length - 1) * q / 100, lo = Math.floor(i); return s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (i - lo); };
-function solve(A, b) {                                   // Gaussian elimination with pivoting
-  const n = b.length, M = A.map((r, i) => [...r, b[i]]);
-  for (let c = 0; c < n; c++) {
-    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
-    [M[c], M[p]] = [M[p], M[c]];
-    if (Math.abs(M[c][c]) < 1e-12) return null;
-    for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+function smallestEig(C) {                                     // Jacobi on a symmetric 3x3
+  const A = C.map(r => r.slice()), V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let it = 0; it < 30; it++) {
+    let p = 0, q = 1;
+    if (Math.abs(A[0][2]) > Math.abs(A[p][q])) { p = 0; q = 2; }
+    if (Math.abs(A[1][2]) > Math.abs(A[p][q])) { p = 1; q = 2; }
+    if (Math.abs(A[p][q]) < 1e-12) break;
+    const th = 0.5 * Math.atan2(2 * A[p][q], A[q][q] - A[p][p]), c = Math.cos(th), s = Math.sin(th);
+    for (let k = 0; k < 3; k++) { const akp = A[k][p], akq = A[k][q]; A[k][p] = c * akp - s * akq; A[k][q] = s * akp + c * akq; }
+    for (let k = 0; k < 3; k++) { const apk = A[p][k], aqk = A[q][k]; A[p][k] = c * apk - s * aqk; A[q][k] = s * apk + c * aqk; }
+    for (let k = 0; k < 3; k++) { const vkp = V[k][p], vkq = V[k][q]; V[k][p] = c * vkp - s * vkq; V[k][q] = s * vkp + c * vkq; }
   }
-  return M.map((r, i) => r[n] / r[i]);
+  let m = 0; for (let i = 1; i < 3; i++) if (A[i][i] < A[m][m]) m = i;
+  return [V[0][m], V[1][m], V[2][m]];
 }
-function homography(src, dst) {                          // 4 point pairs -> 3x3 (row major), dst ~ H src
-  const A = [], b = [];
-  for (let i = 0; i < 4; i++) {
-    const [x, y] = src[i], [u, v] = dst[i];
-    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
-    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
-  }
-  const h = solve(A, b);
-  return h ? [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1] : null;
-}
-const applyH = (H, p) => { const w = H[6] * p[0] + H[7] * p[1] + H[8]; return [(H[0] * p[0] + H[1] * p[1] + H[2]) / w, (H[3] * p[0] + H[4] * p[1] + H[5]) / w]; };
 function rgb2lab(r, g, b) {
   const f = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   const R = f(r), G = f(g), B = f(b);
   const X = (0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.9505, Y = 0.2126 * R + 0.7152 * G + 0.0722 * B, Z = (0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.089;
   const t = v => v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116;
   return [116 * t(Y) - 16, 500 * (t(X) - t(Y)), 200 * (t(Y) - t(Z))];
+}
+const ramanujan = (a, b) => { const h = (a - b) ** 2 / (a + b) ** 2; return Math.PI * (a + b) * (1 + 3 * h / (10 + Math.sqrt(4 - 3 * h))); };
+
+// ------------------------------------------------------------------ dataset
+async function loadDataset(file) {
+  const zip = await openZip(file);
+  const rgbName = [...zip.entries.keys()].find(n => n.endsWith('rgb.mp4'));
+  if (!rgbName) throw new Error('ใน zip ไม่มี rgb.mp4 — ต้องเป็นชุดข้อมูลจาก Stray Scanner');
+  const root = rgbName.slice(0, -'rgb.mp4'.length);
+  const depthNames = [...zip.entries.keys()].filter(n => n.startsWith(root + 'depth/') && n.endsWith('.png')).sort();
+  if (!depthNames.length) throw new Error('ใน zip ไม่มีโฟลเดอร์ depth');
+  const intr = {};
+  let fallbackK = null;
+  if (zip.entries.has(root + 'odometry.csv')) {
+    const rows = (await zip.text(root + 'odometry.csv')).trim().split(/\r?\n/).map(r => r.split(',').map(s => s.trim()));
+    const hd = rows[0].map(s => s.toLowerCase()), ix = k => hd.indexOf(k);
+    if (ix('fx') >= 0) rows.slice(1).forEach((r, n) => { const fr = ix('frame') >= 0 ? parseInt(r[ix('frame')], 10) : n; intr[fr] = ['fx', 'fy', 'cx', 'cy'].map(k => parseFloat(r[ix(k)])); });
+  }
+  if (zip.entries.has(root + 'camera_matrix.csv')) {
+    const m = (await zip.text(root + 'camera_matrix.csv')).trim().split(/\r?\n/).map(r => r.split(',').map(Number));
+    fallbackK = [m[0][0], m[1][1], m[0][2], m[1][2]];
+  }
+  if (!Object.keys(intr).length && !fallbackK) throw new Error('ไม่พบค่ากล้อง (odometry.csv / camera_matrix.csv)');
+  let debugLm = null;
+  if (zip.entries.has(root + 'landmarks.json')) debugLm = JSON.parse(await zip.text(root + 'landmarks.json'));
+  const frames = depthNames.map(n => parseInt(n.slice(n.lastIndexOf('/') + 1), 10));
+  return {zip, root, rgbName, frames, intr, fallbackK, debugLm};
+}
+
+function makeVideo(blob) {
+  return new Promise((res, rej) => {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.onloadeddata = () => res(v);
+    v.onerror = () => rej(new Error('เปิดวิดีโอ rgb.mp4 ไม่ได้ในเบราว์เซอร์นี้ (ต้องรองรับ HEVC เช่น Safari บน iPhone)'));
+    v.src = URL.createObjectURL(blob);
+    v.load();
+  });
+}
+function seek(v, t) {
+  return new Promise(res => {
+    let done = false;
+    const fin = () => { if (!done) { done = true; res(); } };
+    v.addEventListener('seeked', fin, {once: true});
+    setTimeout(fin, 3000);
+    v.currentTime = Math.min(Math.max(t, 0), Math.max(0, v.duration - 0.001));
+  });
+}
+
+// ------------------------------------------------------------------ hand tracking
+let hands = null, pending = null;
+async function initHands() {
+  if (hands) return;
+  if (typeof Hands === 'undefined') throw new Error('โหลดตัวติดตามมือไม่ได้');
+  hands = new Hands({locateFile: f => 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/' + f});
+  hands.setOptions({maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5, selfieMode: false});
+  hands.onResults(r => { if (pending) { const p = pending; pending = null; p(r); } });
+  await hands.initialize();
+}
+async function detect(canvas) {
+  const r = await new Promise(res => { pending = res; hands.send({image: canvas}); });
+  if (!r.multiHandLandmarks || !r.multiHandLandmarks.length) return null;
+  const score = r.multiHandedness && r.multiHandedness[0] ? r.multiHandedness[0].score : 1;
+  return {lm: r.multiHandLandmarks[0].map(p => [p.x * canvas.width, p.y * canvas.height]), score};
+}
+
+// ------------------------------------------------------------------ geometry
+function scaledK(k, W) { const s = Math.abs(2 * k[2] - W) < 0.1 * W ? 1 : W / (2 * k[2]); return k.map(v => v * s); }
+function ray(u, v, K) { return [(u - K[2]) / K[0], (v - K[3]) / K[1], 1]; }
+function to3d(pt, h, K, pl) { const r = ray(pt[0], pt[1], K), t = (h - pl.d) / dot(pl.n, r); return [r[0] * t, r[1] * t, r[2] * t]; }
+function obliqueCos(q, axis, h, K, pl) {
+  const c = to3d(q, h, K, pl), a = sub(to3d([q[0] + axis[0], q[1] + axis[1]], h, K, pl), c), al = norm(a) || 1;
+  const a3 = a.map(x => x / al), cl = norm(c), r = c.map(x => x / cl), rp = sub(r, a3.map(x => x * dot(r, a3)));
+  return Math.abs(dot(rp, pl.n)) / (norm(rp) || 1);
+}
+function fitPlane(pts) {
+  if (pts.length < 50) return null;
+  let best = null, bestN = -1;
+  for (let it = 0; it < 300; it++) {
+    const a = pts[(Math.random() * pts.length) | 0], b = pts[(Math.random() * pts.length) | 0], c = pts[(Math.random() * pts.length) | 0];
+    const n = cross(sub(b, a), sub(c, a)), nl = norm(n);
+    if (nl < 1e-6) continue;
+    const nn = n.map(x => x / nl), d = -dot(nn, a);
+    let cnt = 0;
+    for (const p of pts) if (Math.abs(dot(nn, p) + d) < 4) cnt++;
+    if (cnt > bestN) { bestN = cnt; best = {nn, d}; }
+  }
+  const inl = pts.filter(p => Math.abs(dot(best.nn, p) + best.d) < 4);
+  const m = [0, 1, 2].map(i => inl.reduce((s, p) => s + p[i], 0) / inl.length);
+  const C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const p of inl) { const q = sub(p, m); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C[i][j] += q[i] * q[j]; }
+  let n = smallestEig(C), d = -dot(n, m);
+  if (d < 0) { n = n.map(x => -x); d = -d; }
+  return {n, d, ratio: bestN / pts.length};
 }
 function bendDeg(lm) {
   let worst = 0;
@@ -142,539 +337,340 @@ function bendDeg(lm) {
   return worst;
 }
 
-// ---------------------------------------------------------------- A4 paper detection
-function hull(pts) {                                     // monotone chain
-  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  if (p.length < 3) return p;
-  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lo = [], up = [];
-  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
-  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
-  return lo.slice(0, -1).concat(up.slice(0, -1));
-}
-const polyArea = q => { let s = 0; for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length]; s += a[0] * b[1] - a[1] * b[0]; } return Math.abs(s) / 2; };
-function detectPaper(d, w, h) {                         // d: RGBA of a small frame. Returns 4 corners (small coords) or null
-  const n = w * h, mn = new Uint8Array(n), ok = new Uint8Array(n), hist = new Float64Array(256);
-  for (let i = 0; i < n; i++) { const r = d[4 * i], g = d[4 * i + 1], b = d[4 * i + 2], lo = Math.min(r, g, b); mn[i] = lo; if (Math.max(r, g, b) - lo < 45) hist[lo]++; }
-  let tot = 0, sum = 0; for (let i = 0; i < 256; i++) { tot += hist[i]; sum += i * hist[i]; }
-  let wB = 0, sB = 0, best = 0, thr = 128;
-  for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = tot - wB; if (!wF) break; sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF, bv = wB * wF * (mB - mF) ** 2; if (bv > best) { best = bv; thr = t; } }
-  thr = Math.max(thr, 90);
-  for (let i = 0; i < n; i++) { const r = d[4 * i], g = d[4 * i + 1], b = d[4 * i + 2]; ok[i] = (mn[i] > thr && Math.max(r, g, b) - mn[i] < 45) ? 1 : 0; }
-  const lab = new Int32Array(n); let bestId = 0, bestCnt = 0, id = 0;
-  const stack = new Int32Array(n);
-  for (let s = 0; s < n; s++) {
-    if (!ok[s] || lab[s]) continue;
-    id++; let sp = 0, cnt = 0; stack[sp++] = s; lab[s] = id;
-    while (sp) { const o = stack[--sp]; cnt++; const x = o % w, y = (o / w) | 0;
-      if (x > 0 && ok[o - 1] && !lab[o - 1]) { lab[o - 1] = id; stack[sp++] = o - 1; }
-      if (x < w - 1 && ok[o + 1] && !lab[o + 1]) { lab[o + 1] = id; stack[sp++] = o + 1; }
-      if (y > 0 && ok[o - w] && !lab[o - w]) { lab[o - w] = id; stack[sp++] = o - w; }
-      if (y < h - 1 && ok[o + w] && !lab[o + w]) { lab[o + w] = id; stack[sp++] = o + w; } }
-    if (cnt > bestCnt) { bestCnt = cnt; bestId = id; }
+// ------------------------------------------------------------------ per frame measurement
+function measureFrame(img, W, H, depth, conf, K, lm) {
+  const dw = depth.w, dh = depth.h, sx = W / dw, sy = H / dh;
+  const P3 = (i, j) => { const Z = depth.data[i * dw + j], u = (j + 0.5) * sx - 0.5, v = (i + 0.5) * sy - 0.5; return [(u - K[2]) / K[0] * Z, (v - K[3]) / K[1] * Z, Z]; };
+  // table plane from depth pixels away from the hand
+  const span = len2(v2(lm[5], lm[17]));
+  const cen = [0, 5, 9, 13, 17].reduce((s, i) => [s[0] + lm[i][0] / 5, s[1] + lm[i][1] / 5], [0, 0]);
+  const reach = Math.max(...lm.map(p => len2(v2(p, cen)))) + 0.6 * span;
+  const pts = [];
+  for (let i = 0; i < dh; i += 2) for (let j = 0; j < dw; j += 2) {
+    const Z = depth.data[i * dw + j];
+    if (Z < 100 || Z > 1500 || (conf && conf.data[i * dw + j] < 2)) continue;
+    const u = (j + 0.5) * sx, v = (i + 0.5) * sy;
+    if (Math.hypot(u - cen[0], v - cen[1]) < reach) continue;
+    pts.push(P3(i, j));
   }
-  if (bestCnt < 0.04 * n) return null;
-  const edge = [];
-  for (let o = 0; o < n; o++) if (lab[o] === bestId) { const x = o % w, y = (o / w) | 0; if (x === 0 || y === 0 || x === w - 1 || y === h - 1) return null; if (lab[o - 1] !== bestId || lab[o + 1] !== bestId || lab[o - w] !== bestId || lab[o + w] !== bestId) edge.push([x + 0.5, y + 0.5]); }
-  const H = hull(edge);
-  if (H.length < 4) return null;
-  const c = H.reduce((s, p) => [s[0] + p[0] / H.length, s[1] + p[1] / H.length], [0, 0]);
-  const far = (pts, from) => pts.reduce((b, p) => len2(v2(from, p)) > len2(v2(from, b)) ? p : b, pts[0]);
-  const c1 = far(H, c), c3 = far(H, c1);
-  const side = p => (c3[0] - c1[0]) * (p[1] - c1[1]) - (c3[1] - c1[1]) * (p[0] - c1[0]);
-  let c2 = null, c4 = null, s2 = 0, s4 = 0;
-  for (const p of H) { const s = side(p); if (s > s2) { s2 = s; c2 = p; } if (s < s4) { s4 = s; c4 = p; } }
-  if (!c2 || !c4) return null;
-  const quad = [c1, c2, c3, c4];
-  const qa = polyArea(quad);
-  if (qa < 0.05 * n || bestCnt / qa < 0.45 || polyArea(H) > qa * 1.15) return null;
-  return quad;
-}
-function orderQuad(q) {                                  // clockwise from the corner nearest the image top-left
-  const c = q.reduce((s, p) => [s[0] + p[0] / 4, s[1] + p[1] / 4], [0, 0]);
-  const s = [...q].sort((a, b) => Math.atan2(a[1] - c[1], a[0] - c[0]) - Math.atan2(b[1] - c[1], b[0] - c[0]));
-  let k = 0; for (let i = 1; i < 4; i++) if (s[i][0] + s[i][1] < s[k][0] + s[k][1]) k = i;
-  return [0, 1, 2, 3].map(i => s[(k + i) % 4]);
-}
-function refineQuad(img, W, H, q) {                      // fit each side to the strongest bright->dark edge at full resolution
-  const L = (x, y) => { const xi = Math.max(0, Math.min(W - 2, x | 0)), yi = Math.max(0, Math.min(H - 2, y | 0)), fx = x - xi, fy = y - yi; const g = o => img[o] + img[o + 1] + img[o + 2]; const o = (yi * W + xi) * 4; return g(o) * (1 - fx) * (1 - fy) + g(o + 4) * fx * (1 - fy) + g(o + 4 * W) * (1 - fx) * fy + g(o + 4 * W + 4) * fx * fy; };
-  const c = q.reduce((s, p) => [s[0] + p[0] / 4, s[1] + p[1] / 4], [0, 0]);
-  const lines = [];
-  for (let i = 0; i < 4; i++) {
-    const a = q[i], b = q[(i + 1) % 4], d = unit2(v2(a, b));
-    let nrm = [-d[1], d[0]];
-    const mid = lerp2(a, b, 0.5); if ((mid[0] - c[0]) * nrm[0] + (mid[1] - c[1]) * nrm[1] < 0) nrm = [-nrm[0], -nrm[1]];
-    const pts = [];
-    for (let k = 0; k < 48; k++) {
-      const base = lerp2(a, b, 0.06 + 0.88 * k / 47);
-      let bestS = null, bestG = 0;
-      const prof = []; for (let s = -16; s <= 16; s++) prof.push(L(base[0] + nrm[0] * s, base[1] + nrm[1] * s));
-      for (let s = 1; s < prof.length - 1; s++) { const g = prof[s - 1] - prof[s + 1]; if (g > bestG) { bestG = g; bestS = s; } }
-      if (bestS == null || bestG < 40) continue;
-      const g0 = prof[bestS - 2 >= 0 ? bestS - 2 : 0] - prof[bestS], g1 = bestG, g2 = prof[bestS] - prof[Math.min(prof.length - 1, bestS + 2)];
-      const off = (g0 - g2) / (2 * (g0 - 2 * g1 + g2) || 1);
-      const t = bestS - 16 + Math.max(-0.5, Math.min(0.5, isFinite(off) ? off : 0));
-      pts.push([base[0] + nrm[0] * t, base[1] + nrm[1] * t]);
-    }
-    let bestL = null, bestIn = [];
-    for (let it = 0; it < 60 && pts.length >= 6; it++) {
-      const p = pts[(Math.random() * pts.length) | 0], r = pts[(Math.random() * pts.length) | 0];
-      if (p === r) continue;
-      const dd = unit2(v2(p, r)), nn = [-dd[1], dd[0]];
-      const inl = pts.filter(z => Math.abs((z[0] - p[0]) * nn[0] + (z[1] - p[1]) * nn[1]) < 1.5);
-      if (inl.length > bestIn.length) { bestIn = inl; bestL = 1; }
-    }
-    if (!bestL || bestIn.length < 8) { lines.push({p: a, d}); continue; }
-    const m = bestIn.reduce((s, z) => [s[0] + z[0] / bestIn.length, s[1] + z[1] / bestIn.length], [0, 0]);
-    let sxx = 0, sxy = 0, syy = 0; for (const z of bestIn) { const dx = z[0] - m[0], dy = z[1] - m[1]; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; }
-    const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-    lines.push({p: m, d: [Math.cos(th), Math.sin(th)]});
+  const pl = fitPlane(pts);
+  if (!pl) return {reject: 'หาพื้นโต๊ะไม่เจอ'};
+  const tilt = Math.acos(Math.abs(pl.n[2])) * 180 / Math.PI;
+  if (tilt > 35) return {reject: 'กล้องเอียงเกินไป'};
+  const height = new Float32Array(dw * dh);
+  for (let i = 0; i < dh; i++) for (let j = 0; j < dw; j++) {
+    const Z = depth.data[i * dw + j];
+    height[i * dw + j] = (Z > 100 && Z < 1500) ? dot(pl.n, P3(i, j)) + pl.d : 0;
   }
-  const X = (l1, l2) => { const den = l1.d[0] * l2.d[1] - l1.d[1] * l2.d[0]; if (Math.abs(den) < 1e-6) return null; const t = ((l2.p[0] - l1.p[0]) * l2.d[1] - (l2.p[1] - l1.p[1]) * l2.d[0]) / den; return [l1.p[0] + l1.d[0] * t, l1.p[1] + l1.d[1] * t]; };
-  const out = [0, 1, 2, 3].map(i => X(lines[(i + 3) % 4], lines[i]));
-  if (out.some(p => !p || len2(v2(p, q[out.indexOf(p)])) > 25)) return q;
-  return out;
-}
-function paperModel(quadImg, W, H) {                     // homographies + camera height and foot point on the paper (mm)
-  const q = orderQuad(quadImg);
-  const top = len2(v2(q[0], q[1])) + len2(v2(q[3], q[2])), lft = len2(v2(q[0], q[3])) + len2(v2(q[1], q[2]));
-  const [pw, ph] = top >= lft ? A4 : [A4[1], A4[0]];
-  const mm = [[0, 0], [pw, 0], [pw, ph], [0, ph]];
-  const toMM = homography(q, mm), toImg = homography(mm, q);
-  if (!toMM || !toImg) return null;
-  const f = (Math.max(W, H) / 2) / Math.tan(LONG_FOV_DEG * Math.PI / 360), cx = W / 2, cy = H / 2;
-  const G = toImg, Ki = g => [(g[0] - cx * g[2]) / f, (g[1] - cy * g[2]) / f, g[2]];
-  const m0 = Ki([G[0], G[3], G[6]]), m1 = Ki([G[1], G[4], G[7]]), m2 = Ki([G[2], G[5], G[8]]);
-  const lam = 1 / Math.hypot(...m0);
-  const r1 = m0.map(x => x * lam), r2 = m1.map(x => x * lam), t = m2.map(x => x * lam);
-  const r3 = [r1[1] * r2[2] - r1[2] * r2[1], r1[2] * r2[0] - r1[0] * r2[2], r1[0] * r2[1] - r1[1] * r2[0]];
-  const C = [-(r1[0] * t[0] + r1[1] * t[1] + r1[2] * t[2]), -(r2[0] * t[0] + r2[1] * t[1] + r2[2] * t[2]), -(r3[0] * t[0] + r3[1] * t[1] + r3[2] * t[2])];
-  return {quad: q, toMM, toImg, D: Math.abs(C[2]), F: [C[0], C[1]], size: [pw, ph]};
-}
-const lift = (P, pt, h) => { const Q = applyH(P.toMM, pt), k = (P.D - h) / P.D; return [P.F[0] + (Q[0] - P.F[0]) * k, P.F[1] + (Q[1] - P.F[1]) * k, h]; };
-const d3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-function obliqueCos(P, mid3, axisImgA, axisImgB, h) {
-  const A = lift(P, axisImgA, h), B = lift(P, axisImgB, h), al = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, a = [(B[0] - A[0]) / al, (B[1] - A[1]) / al, 0];
-  const r = [mid3[0] - P.F[0], mid3[1] - P.F[1], mid3[2] - P.D], ra = r[0] * a[0] + r[1] * a[1], rp = [r[0] - ra * a[0], r[1] - ra * a[1], r[2]];
-  return Math.abs(rp[2]) / (Math.hypot(...rp) || 1);
-}
+  const hAt = (x, y) => { const j = Math.floor((x + 0.5) / sx), i = Math.floor((y + 0.5) / sy); return (i >= 0 && j >= 0 && i < dh && j < dw) ? height[i * dw + j] : 0; };
+  const hSample = (list, q) => { const v = []; for (const p of list) { const j = Math.floor((p[0] + 0.5) / sx), i = Math.floor((p[1] + 0.5) / sy); if (i >= 0 && j >= 0 && i < dh && j < dw && (!conf || conf.data[i * dw + j] >= 1)) v.push(height[i * dw + j]); } return v.length >= 3 ? pct(v, q) : null; };
 
-// ---------------------------------------------------------------- measuring one frame
-function measureFrame(img, W, H, lm, P) {
-  const span = len2(v2(lm[5], lm[17])), fw = span / 3.3;
-  const px = (x, y) => { const xi = Math.min(W - 1, Math.max(0, x | 0)), yi = Math.min(H - 1, Math.max(0, y | 0)), o = (yi * W + xi) * 4; return [img[o], img[o + 1], img[o + 2]]; };
+  // colour model + hand mask on a downscaled region of interest
+  const fw = span / 3.3;
   let x0 = Math.min(...lm.map(p => p[0])), x1 = Math.max(...lm.map(p => p[0])), y0 = Math.min(...lm.map(p => p[1])), y1 = Math.max(...lm.map(p => p[1]));
-  const pad = 0.3 * Math.max(x1 - x0, y1 - y0);
+  const pad = 0.35 * Math.max(x1 - x0, y1 - y0);
   const X0 = Math.max(0, Math.floor(x0 - pad)), Y0 = Math.max(0, Math.floor(y0 - pad)), X1 = Math.min(W, Math.ceil(x1 + pad)), Y1 = Math.min(H, Math.ceil(y1 + pad));
-  const s = Math.min(1, 800 / Math.max(X1 - X0, Y1 - Y0)), mw = Math.max(1, Math.round((X1 - X0) * s)), mh = Math.max(1, Math.round((Y1 - Y0) * s));
+  const s = Math.min(1, 900 / Math.max(X1 - X0, Y1 - Y0)), mw = Math.max(1, Math.round((X1 - X0) * s)), mh = Math.max(1, Math.round((Y1 - Y0) * s));
+  const px = (x, y) => { const xi = Math.min(W - 1, Math.max(0, x | 0)), yi = Math.min(H - 1, Math.max(0, y | 0)), o = (yi * W + xi) * 4; return [img[o], img[o + 1], img[o + 2]]; };
   const lab = new Float32Array(mw * mh * 3);
-  for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) lab.set(rgb2lab(...px(X0 + (x + 0.5) / s, Y0 + (y + 0.5) / s)), (y * mw + x) * 3);
-  const segs = BONES.map(([a, b]) => [lm[a], lm[b]]);
-  const distSeg = p => { let m = 1e9; for (const [a, b] of segs) { const ab = v2(a, b), ap = v2(a, p), t = Math.max(0, Math.min(1, (ab[0] * ap[0] + ab[1] * ap[1]) / ((ab[0] ** 2 + ab[1] ** 2) || 1))); m = Math.min(m, Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t)); } return m; };
+  for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) { const c = rgb2lab(...px(X0 + (x + 0.5) / s, Y0 + (y + 0.5) / s)); lab.set(c, (y * mw + x) * 3); }
+  const segs = [];
+  for (const [f, id] of Object.entries(FINGERS)) { const ch = f === 'thumb' ? id : id; for (let k = 0; k < ch.length - 1; k++) segs.push([lm[ch[k]], lm[ch[k + 1]]]); }
+  for (const i of [5, 9, 13, 17, 1]) segs.push([lm[0], lm[i]]);
+  const distSeg = (p) => { let m = 1e9; for (const [a, b] of segs) { const ab = v2(a, b), ap = v2(a, p), t = Math.max(0, Math.min(1, (ab[0] * ap[0] + ab[1] * ap[1]) / ((ab[0] ** 2 + ab[1] ** 2) || 1))); m = Math.min(m, Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t)); } return m; };
   const skin = [], bg = [];
-  for (let k = 0; k < 5000; k++) {
-    const x = (Math.random() * mw) | 0, y = (Math.random() * mh) | 0, d = distSeg([X0 + (x + 0.5) / s, Y0 + (y + 0.5) / s]), c = [...lab.subarray((y * mw + x) * 3, (y * mw + x) * 3 + 3)];
-    if (d < 0.18 * fw) skin.push(c); else if (d > 1.3 * fw) bg.push(c);
+  for (let k = 0; k < 4000; k++) {
+    const x = (Math.random() * mw) | 0, y = (Math.random() * mh) | 0, X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, d = distSeg([X, Y]), c = lab.subarray((y * mw + x) * 3, (y * mw + x) * 3 + 3);
+    if (d < 0.18 * fw) skin.push([...c]); else if (d > 1.3 * fw && hAt(X, Y) < 1.5) bg.push([...c]);
   }
-  if (skin.length < 30 || bg.length < 30) return null;
-  const stats = a => { const m = [0, 1, 2].map(i => median(a.map(c => c[i]))); const v = [0, 1, 2].map(i => Math.max(9, median(a.map(c => (c[i] - m[i]) ** 2)) * 2.2)); v[0] = Math.max(v[0] * 4, 400); return {m, v}; };
-  // background: two clusters (white paper + dark table)
-  let cA = bg.reduce((b, c) => c[0] > b[0] ? c : b), cB = bg.reduce((b, c) => c[0] < b[0] ? c : b), gA = [], gB = [];
-  for (let it = 0; it < 8; it++) {
-    gA = []; gB = [];
-    for (const c of bg) ((c[0] - cA[0]) ** 2 + (c[1] - cA[1]) ** 2 + (c[2] - cA[2]) ** 2 < (c[0] - cB[0]) ** 2 + (c[1] - cB[1]) ** 2 + (c[2] - cB[2]) ** 2 ? gA : gB).push(c);
-    if (gA.length) cA = [0, 1, 2].map(i => gA.reduce((s, c) => s + c[i], 0) / gA.length);
-    if (gB.length) cB = [0, 1, 2].map(i => gB.reduce((s, c) => s + c[i], 0) / gB.length);
-  }
-  const S = stats(skin), Bs = [gA, gB].filter(g => g.length >= 15).map(stats);
+  if (skin.length < 30 || bg.length < 30) return {reject: 'แยกมือจากพื้นหลังไม่ได้'};
+  const stats = a => { const m = [0, 1, 2].map(i => median(a.map(c => c[i]))); const v = [0, 1, 2].map(i => Math.max(9, median(a.map(c => (c[i] - m[i]) ** 2)) * 2.2)); return {m, v}; };
+  const S = stats(skin), B = stats(bg);
   const score = (c, M) => (c[0] - M.m[0]) ** 2 / M.v[0] + (c[1] - M.m[1]) ** 2 / M.v[1] + (c[2] - M.m[2]) ** 2 / M.v[2] + Math.log(M.v[0] * M.v[1] * M.v[2]);
   let mask = new Uint8Array(mw * mh);
-  for (let o = 0; o < mw * mh; o++) { const c = lab.subarray(o * 3, o * 3 + 3); mask[o] = Math.min(...Bs.map(B => score(c, B))) > score(c, S) ? 1 : 0; }
-  const cen = [0, 5, 9, 13, 17].reduce((a, i) => [a[0] + lm[i][0] / 5, a[1] + lm[i][1] / 5], [0, 0]);
-  const keep = new Uint8Array(mw * mh), st = [], sx0 = Math.round((cen[0] - X0) * s), sy0 = Math.round((cen[1] - Y0) * s);
+  for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
+    const o = y * mw + x, c = lab.subarray(o * 3, o * 3 + 3), X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, h = hAt(X, Y);
+    let d = score(c, B) - score(c, S);
+    if (h > 5) d += 2; else if (h < 0.8) d -= 2;
+    mask[o] = d > 0 ? 1 : 0;
+  }
+  // keep the component that holds the palm, close tiny gaps
+  const keep = new Uint8Array(mw * mh), st = [];
+  const sx0 = Math.round((cen[0] - X0) * s), sy0 = Math.round((cen[1] - Y0) * s);
   if (sx0 >= 0 && sy0 >= 0 && sx0 < mw && sy0 < mh && mask[sy0 * mw + sx0]) st.push(sy0 * mw + sx0);
-  let kept = 0;
-  while (st.length) { const o = st.pop(); if (keep[o] || !mask[o]) continue; keep[o] = 1; kept++; const x = o % mw, y = (o / mw) | 0; if (x > 0) st.push(o - 1); if (x < mw - 1) st.push(o + 1); if (y > 0) st.push(o - mw); if (y < mh - 1) st.push(o + mw); }
-  if (kept > 50) mask = keep;
+  while (st.length) { const o = st.pop(); if (keep[o] || !mask[o]) continue; keep[o] = 1; const x = o % mw, y = (o / mw) | 0; if (x > 0) st.push(o - 1); if (x < mw - 1) st.push(o + 1); if (y > 0) st.push(o - mw); if (y < mh - 1) st.push(o + mw); }
+  if (st.length === 0 && keep.reduce((a, b) => a + b, 0) > 50) mask = keep;
   const inMask = (X, Y) => { const x = Math.floor((X - X0) * s), y = Math.floor((Y - Y0) * s); return x >= 0 && y >= 0 && x < mw && y < mh ? mask[y * mw + x] : -1; };
-  const labAt = (X, Y) => { const x = Math.min(W - 2, Math.max(0, X)), y = Math.min(H - 2, Math.max(0, Y)), xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, a = px(xi, yi), b = px(xi + 1, yi), c = px(xi, yi + 1), d = px(xi + 1, yi + 1); return rgb2lab(...[0, 1, 2].map(k => a[k] * (1 - fx) * (1 - fy) + b[k] * fx * (1 - fy) + c[k] * (1 - fx) * fy + d[k] * fx * fy)); };
+
+  const labAt = (X, Y) => {                                    // bilinear Lab sample at full resolution
+    const x = Math.min(W - 2, Math.max(0, X)), y = Math.min(H - 2, Math.max(0, Y)), xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi;
+    const a = px(xi, yi), b = px(xi + 1, yi), c = px(xi, yi + 1), d = px(xi + 1, yi + 1);
+    const m = [0, 1, 2].map(k => a[k] * (1 - fx) * (1 - fy) + b[k] * fx * (1 - fy) + c[k] * (1 - fx) * fy + d[k] * fx * fy);
+    return rgb2lab(m[0], m[1], m[2]);
+  };
   function edge(p, dir, maxLen) {
     const u = unit2(dir);
-    let seen = false, last = 0, outRun = 0, dEst = null;
-    for (let t = 0; t <= maxLen; t += 0.5) {
+    let t = 0, seen = false, last = 0, outRun = 0, dEst = null;
+    for (; t <= maxLen; t += 0.5) {
       const m = inMask(p[0] + u[0] * t, p[1] + u[1] * t);
       if (m < 0) return null;
       if (m) { seen = true; last = t; outRun = 0; } else if (seen && ++outRun >= 4) { dEst = last + 0.25; break; }
     }
     if (dEst == null) return null;
-    const avg = (a, b) => { const acc = [0, 0, 0]; for (let k = 0; k < 8; k++) { const t = a + (b - a) * k / 7, c = labAt(p[0] + u[0] * t, p[1] + u[1] * t); for (let i = 0; i < 3; i++) acc[i] += c[i] / 8; } return acc; };
-    const ins = avg(Math.max(0.35 * dEst, dEst - 16), dEst - 5), outs = avg(dEst + 6, dEst + 14), df = [0, 1, 2].map(i => outs[i] - ins[i]), con = Math.hypot(...df);
+    const lo = Math.max(0.35 * dEst, dEst - 16), avg = (a, b) => { const acc = [0, 0, 0]; for (let k = 0; k < 8; k++) { const t2 = a + (b - a) * k / 7, c = labAt(p[0] + u[0] * t2, p[1] + u[1] * t2); acc[0] += c[0] / 8; acc[1] += c[1] / 8; acc[2] += c[2] / 8; } return acc; };
+    const ins = avg(lo, dEst - 5), outs = avg(dEst + 6, dEst + 14), df = sub(outs, ins), con = norm(df);
     if (con < 12) return dEst;
-    let pT = null, pF = null;
-    for (let t = dEst - 8; t <= dEst + 8; t += 0.25) {
-      const c = labAt(p[0] + u[0] * t, p[1] + u[1] * t), f = ((c[0] - ins[0]) * df[0] + (c[1] - ins[1]) * df[1] + (c[2] - ins[2]) * df[2]) / (con * con);
-      if (f >= 0.5) return pT == null ? dEst : pT + (0.5 - pF) / ((f - pF) || 1e-9) * 0.25;
-      pT = t; pF = f;
+    let prevT = null, prevF = null;
+    for (let t2 = dEst - 8; t2 <= dEst + 8; t2 += 0.25) {
+      const f = dot(sub(labAt(p[0] + u[0] * t2, p[1] + u[1] * t2), ins), df) / (con * con);
+      if (f >= 0.5) return prevT == null ? dEst : prevT + (0.5 - prevF) / ((f - prevF) || 1e-9) * 0.25;
+      prevT = t2; prevF = f;
     }
     return dEst;
   }
+
   const m = {}, lines = [];
-  const widthMed = (a, b, fracs, h) => {
-    const got = fracs.map(fr => widthAt(a, b, fr, h)).filter(Boolean).sort((x, y) => x.w - y.w);
-    return got.length >= 2 || (got.length === 1 && fracs.length === 1) ? got[(got.length - 1) >> 1] : null;
-  };
-  const widthAt = (a, b, frac, h) => {
-    const q = lerp2(a, b, frac), ax = v2(a, b), perp = unit2([-ax[1], ax[0]]);
-    const d1 = edge(q, perp, fw * 1.6), d2 = edge(q, [-perp[0], -perp[1]], fw * 1.6);
-    if (d1 == null || d2 == null || d1 + d2 > 1.9 * fw) return null;
-    const e1 = [q[0] + perp[0] * d1, q[1] + perp[1] * d1], e2 = [q[0] - perp[0] * d2, q[1] - perp[1] * d2];
-    const width = hh => { const A = lift(P, e1, hh), B = lift(P, e2, hh), mid = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, hh]; return d3(A, B) * obliqueCos(P, mid, a, b, hh); };
-    let w = width(h);
-    w = width(Math.max(5, Math.min(11, 0.45 * w)));        // finger centre is about half its thickness above the paper
-    return {w, e1, e2};
-  };
-  const hF = {}, raw = {};
+  const palmPoly = [0, 5, 9, 13, 17].map(i => lm[i]);
+  const palmPts = [cen];
+  for (const p of palmPoly) for (const f of [0.2, 0.4, 0.6]) palmPts.push(lerp2(cen, p, f));
+  const hp = hSample(palmPts, 75);
+  m.palm_thickness = hp;
+  const thick = {};
   let midTip = null;
   for (const [f, id] of Object.entries(FINGERS)) {
     const [b0, j1, j2, tip] = id.map(i => lm[i]);
     const [sa, sb] = f === 'thumb' ? [j1, j2] : [b0, j1];
-    const w1 = widthMed(sa, sb, [0.45, 0.55, 0.65], 8);
-    m[f + '_width'] = w1 ? w1.w : null;
-    raw[f] = w1 ? {e1: w1.e1, e2: w1.e2, a: sa, b: sb} : null;
-    if (w1) lines.push([w1.e1, w1.e2, SHORT[f] + ' ' + w1.w.toFixed(1)]);
-    if (f !== 'thumb') { const w2 = widthMed(j1, j2, [0.35, 0.5, 0.65], 8); m[f + '_width2'] = w2 ? w2.w : null; }
-    const h = Math.max(5, Math.min(11, 0.45 * (m[f + '_width'] || 17)));
-    hF[f] = h;
+    const [ta, tb] = f === 'thumb' ? [null, null] : [j1, j2];
+    const centre = []; for (let k = 0; k < 7; k++) centre.push(lerp2(sa, sb, 0.3 + 0.45 * k / 6));
+    const tf = hSample(centre, 80);
+    thick[f] = tf; m[f + '_thickness'] = tf;
+    const hm = tf ? tf / 2 : 7;
+    for (const [tag, a, b, fr] of [['width', sa, sb, 0.55], ['width2', ta, tb, 0.5]]) {
+      if (!a) continue;
+      const q = lerp2(a, b, fr), ax = v2(a, b), perp = unit2([-ax[1], ax[0]]);
+      const d1 = edge(q, perp, fw * 1.6), d2 = edge(q, [-perp[0], -perp[1]], fw * 1.6);
+      if (d1 == null || d2 == null || d1 + d2 > 1.9 * fw) { m[f + '_' + tag] = null; continue; }
+      const e1 = [q[0] + perp[0] * d1, q[1] + perp[1] * d1], e2 = [q[0] - perp[0] * d2, q[1] - perp[1] * d2];
+      const w = dist3(to3d(e1, hm, K, pl), to3d(e2, hm, K, pl)) * obliqueCos(lerp2(e1, e2, 0.5), ax, hm, K, pl);
+      m[f + '_' + tag] = w;
+      if (tag === 'width') lines.push([e1, e2, SHORT[f] + ' ' + w.toFixed(1)]);
+    }
+    if (tf && m[f + '_width']) m[f + '_circ'] = ramanujan(m[f + '_width'] / 2, tf / 2);
     const chain = (f === 'thumb' ? id.slice(1) : id).map(i => lm[i]);
-    const Pts = chain.map(p => lift(P, p, h));
-    let L = 0; for (let k = 0; k < Pts.length - 1; k++) L += d3(Pts[k], Pts[k + 1]);
+    const P = chain.map(p => to3d(p, hm, K, pl));
+    let L = 0; for (let k = 0; k < P.length - 1; k++) L += dist3(P[k], P[k + 1]);
     const dirT = v2(chain[chain.length - 2], chain[chain.length - 1]), ext = edge(chain[chain.length - 1], dirT, fw * 1.5);
     if (ext == null) m[f + '_length'] = null;
     else {
       const u = unit2(dirT), te = [chain[chain.length - 1][0] + u[0] * ext, chain[chain.length - 1][1] + u[1] * ext];
-      m[f + '_length'] = L + d3(lift(P, te, h), Pts[Pts.length - 1]);
+      m[f + '_length'] = L + dist3(to3d(te, hm, K, pl), P[P.length - 1]);
       if (f === 'middle') midTip = te;
     }
   }
   if (midTip) {
-    m.hand_length = d3(lift(P, lm[0], 12), lift(P, midTip, hF.middle));
+    const A = to3d(lm[0], hp ? hp / 2 : 12, K, pl), Bp = to3d(midTip, thick.middle ? thick.middle / 2 : 7, K, pl);
+    m.hand_length = dist3(A, Bp);
     lines.push([lm[0], midTip, 'Len ' + m.hand_length.toFixed(1)]);
-  } else m.hand_length = null;
-  const dv = v2(lm[17], lm[5]), d1 = edge(lm[5], dv, fw * 1.5), d2 = edge(lm[17], [-dv[0], -dv[1]], fw * 1.5);
+  }
+  const dv = v2(lm[17], lm[5]);
+  const d1 = edge(lm[5], dv, fw * 1.5), d2 = edge(lm[17], [-dv[0], -dv[1]], fw * 1.5);
   if (d1 != null && d2 != null) {
     const u = unit2(dv), e1 = [lm[5][0] + u[0] * d1, lm[5][1] + u[1] * d1], e2 = [lm[17][0] - u[0] * d2, lm[17][1] - u[1] * d2];
-    const he = median(['index', 'middle', 'ring', 'little'].map(f => hF[f]));
-    let w = d3(lift(P, e1, he), lift(P, e2, he));
+    const fins = ['index', 'middle', 'ring', 'little'].map(f => thick[f]).filter(Boolean), he = fins.length ? median(fins) / 2 : 7;
+    let w = dist3(to3d(e1, he, K, pl), to3d(e2, he, K, pl));
     for (const [e, f, b, t] of [[e1, 'index', 5, 6], [e2, 'little', 17, 18]]) {
-      const ah = (m[f + '_width'] || 2 * he) / 2, cs = obliqueCos(P, lift(P, e, he), lm[b], lm[t], he);
+      const ah = (m[f + '_width'] || 2 * he) / 2, cs = obliqueCos(e, v2(lm[b], lm[t]), he, K, pl);
       w -= ah * (1 / Math.max(cs, 0.5) - 1);
     }
     m.hand_width = w;
     lines.push([e1, e2, 'W ' + w.toFixed(1)]);
   } else m.hand_width = null;
-  const pc = lift(P, cen, 0), px1 = lift(P, [cen[0] + 10, cen[1]], 0), py1 = lift(P, [cen[0], cen[1] + 10], 0);
-  const scale = (d3(pc, px1) + d3(pc, py1)) / 20;
-  return {m, lines, raw, roi: {X0, Y0, s, mw, mh}, scale, cen};
+  return {m, lines, plane: pl, height, mask, roi: {X0, Y0, s, mw, mh}, dist: pl.d, tilt};
 }
 
-// ---------------------------------------------------------------- camera + tracking
-const video = $('video'), ov = $('ov'), og = ov.getContext('2d');
-const small = document.createElement('canvas'), sg = small.getContext('2d', {willReadFrequently: true});
-const full = document.createElement('canvas'), fg = full.getContext('2d', {willReadFrequently: true});
-let srcW = 0, srcH = 0, hands = null, lastLm = null, lastQuad = null, lastQuadT = 0, running = false, busy = false, frameNo = 0, pending = null, capturing = false;
-
-function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.crossOrigin = 'anonymous'; s.onload = res; s.onerror = () => rej(new Error('โหลด ' + src + ' ไม่ได้ ตรวจอินเทอร์เน็ต')); document.head.appendChild(s); }); }
-async function initHands() {
-  await loadScript(MP_BASE + 'hands.js');
-  hands = new Hands({locateFile: f => MP_BASE + f});
-  hands.setOptions({maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5, selfieMode: false});
-  hands.onResults(r => {
-    const W = srcW, H = srcH;
-    const lm = r.multiHandLandmarks && r.multiHandLandmarks.length ? r.multiHandLandmarks[0].map(p => [p.x * W, p.y * H]) : null;
-    if (pending) { const p = pending; pending = null; p(lm); } else lastLm = lm;
-  });
-  await hands.initialize();
-}
-async function detectOn(src) {
-  if (window.__testLandmarks) return window.__testLandmarks.map(p => [...p]);
-  srcW = src.width; srcH = src.height;
-  return new Promise(res => { pending = res; hands.send({image: src}); });
-}
-function quadFromVideo(src) {
-  src = src || video;
-  const W = src.videoWidth || src.width, H = src.videoHeight || src.height, k = 480 / Math.max(W, H);
-  small.width = Math.round(W * k); small.height = Math.round(H * k);
-  sg.drawImage(src, 0, 0, small.width, small.height);
-  const q = detectPaper(sg.getImageData(0, 0, small.width, small.height).data, small.width, small.height);
-  return q ? q.map(p => [p[0] / k, p[1] / k]) : null;
-}
-
-function draw() {
-  const W = video.videoWidth, H = video.videoHeight;
-  if (ov.width !== W || ov.height !== H) { ov.width = W; ov.height = H; }
-  og.clearRect(0, 0, W, H);
-  const lw = Math.max(2, W / 320);
-  const quadOk = lastQuad && performance.now() - lastQuadT < 1500;
-  if (quadOk) { og.strokeStyle = '#f5c400'; og.lineWidth = lw * 1.5; og.beginPath(); lastQuad.forEach((p, i) => i ? og.lineTo(...p) : og.moveTo(...p)); og.closePath(); og.stroke(); }
-  const lm = window.__testLandmarks || lastLm;
-  let straight = false;
-  if (lm) {
-    og.strokeStyle = '#39ff14'; og.lineWidth = lw;
-    for (const [a, b] of BONES) { og.beginPath(); og.moveTo(...lm[a]); og.lineTo(...lm[b]); og.stroke(); }
-    og.fillStyle = '#ff2d2d'; for (const p of lm) { og.beginPath(); og.arc(p[0], p[1], lw * 1.8, 0, 7); og.fill(); }
-    straight = bendDeg(lm) < 30;
-  }
-  $('cHand').classList.toggle('on', !!lm); $('cPaper').classList.toggle('on', !!quadOk); $('cStraight').classList.toggle('on', straight);
-  const ready = !!(lm && quadOk && straight);
-  if (!capturing) $('measure').disabled = !ready;
-  if (lm && quadOk) {
-    const P = paperModel(lastQuad, W, H);
-    if (P) {
-      const tipOut = unit2(v2(lm[11], lm[12])), tip = [lm[12][0] + tipOut[0] * 0.25 * len2(v2(lm[11], lm[12])), lm[12][1] + tipOut[1] * 0.25 * len2(v2(lm[11], lm[12]))];
-      const L = d3(lift(P, lm[0], 12), lift(P, tip, 8));
-      $('liveLen').textContent = (L / 10).toFixed(1); $('livebox').hidden = false;
-    }
-  } else $('livebox').hidden = true;
-  return ready;
-}
-async function loop() {
-  if (!running) return;
-  if (!busy && video.readyState >= 2 && video.videoWidth) {
-    busy = true;
-    try {
-      if (!window.__testLandmarks) { srcW = video.videoWidth; srcH = video.videoHeight; await hands.send({image: video}); }
-      if (frameNo % 3 === 0) { const q = quadFromVideo(); if (q) { lastQuad = q; lastQuadT = performance.now(); } }
-      frameNo++;
-      draw();
-    } catch (e) { console.error(e); }
-    busy = false;
-  }
-  requestAnimationFrame(loop);
-}
-
-async function start() {
-  $('err').textContent = '';
-  if (!window.isSecureContext) { $('err').textContent = 'ต้องเปิดหน้านี้ผ่าน https เพื่อใช้กล้อง'; return; }
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('err').textContent = 'เบราว์เซอร์นี้ใช้กล้องไม่ได้ ให้เปิดด้วย Safari หรือ Chrome'; return; }
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: 'environment'}, width: {ideal: +(new URLSearchParams(location.search).get('w') || 1920)}, height: {ideal: +(new URLSearchParams(location.search).get('h') || 1080)}}}); }
-  catch (e) { $('err').textContent = 'เปิดกล้องไม่ได้: ' + (e.name === 'NotAllowedError' ? 'ยังไม่ได้อนุญาตให้ใช้กล้อง (ตั้งค่า → Safari → กล้อง)' : e.message); return; }
-  video.srcObject = stream;
-  await video.play().catch(() => {});
-  $('intro').hidden = true; $('live').hidden = false;
-  $('status').textContent = 'กำลังโหลดตัวติดตามมือ…';
-  try { if (!hands) await initHands(); } catch (e) { $('status').textContent = 'โหลดตัวติดตามมือไม่ได้: ' + e.message; return; }
-  $('status').textContent = 'วางมือบนกระดาษ A4 ให้เห็นกระดาษทั้งแผ่น';
-  running = true; loop();
-}
-
-if (/[?&]mp=local/.test(location.search)) window.__dbg = {quadFromVideo, paperModel, refineQuad, orderQuad, measureFrame, lift, d3, obliqueCos};
-// ---------------------------------------------------------------- capture + results
-const METRICS = [['hand_length', 'ความยาวมือ', 'กลางรอยพับข้อมือถึงปลายนิ้วกลาง'], ['hand_width', 'ความกว้างมือ', 'ขอบนิ้วชี้ถึงขอบนิ้วก้อย ตรงแนวข้อโคนนิ้ว ไม่รวมนิ้วโป้ง']];
+// ------------------------------------------------------------------ metrics, table, drawing
+const METRICS = [['hand_length', 'ความยาวมือ', 'กลางรอยพับข้อมือถึงปลายนิ้วกลาง ด้านฝ่ามือ'], ['hand_width', 'ความกว้างมือ', 'ขอบด้านนิ้วชี้ถึงขอบด้านนิ้วก้อย ตรงแนวข้อโคนนิ้ว ไม่รวมนิ้วโป้ง']];
 const GROUPS = [['ทั้งมือ', 0]];
 for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
   GROUPS.push([TH[f], METRICS.length]);
-  METRICS.push([f + '_length', 'ความยาว', f === 'thumb' ? 'ข้อที่ใกล้ฝ่ามือถึงปลายนิ้ว' : 'ปุ่มข้อโคนนิ้วหลังมือถึงปลายนิ้ว นิ้วเหยียดตรง']);
+  METRICS.push([f + '_length', 'ความยาว', f === 'thumb' ? 'จากข้อที่ใกล้ฝ่ามือถึงปลายนิ้ว' : 'ปุ่มข้อโคนนิ้วหลังมือถึงปลายนิ้ว นิ้วเหยียดตรง']);
   METRICS.push([f + '_width', 'ความกว้าง ท่อนโคน', 'เวอร์เนียกลางท่อนโคนนิ้ว ซ้าย–ขวา']);
-  if (f !== 'thumb') {
-    METRICS.push([f + '_width2', 'ความกว้าง ท่อนกลาง', 'เวอร์เนียกลางท่อนกลางนิ้ว ซ้าย–ขวา']);
-    METRICS.push([f + '_thickness', 'ความหนา ท่อนโคน (ทดลอง)', 'เวอร์เนียกลางท่อนโคน หลังนิ้ว–ท้องนิ้ว']);
-    METRICS.push([f + '_circ', 'เส้นรอบ ท่อนโคน (ทดลอง)', 'พันเชือกรอบท่อนโคนนิ้ว แล้ววัดความยาวเชือก']);
-  }
+  if (f !== 'thumb') METRICS.push([f + '_width2', 'ความกว้าง ท่อนกลาง', 'เวอร์เนียกลางท่อนกลางนิ้ว']);
+  METRICS.push([f + '_thickness', 'ความหนา ท่อนโคน', 'เวอร์เนียกลางท่อนโคน หลังนิ้ว–ท้องนิ้ว (ค่าประมาณจาก LiDAR)']);
+  METRICS.push([f + '_circ', 'เส้นรอบ ท่อนโคน', 'พันเชือกรอบท่อนโคนนิ้ว (คำนวณจากความกว้าง + ความหนา)']);
 }
+GROUPS.push(['ฝ่ามือ', METRICS.length]);
+METRICS.push(['palm_thickness', 'ความหนาฝ่ามือ', 'จากโต๊ะถึงหลังมือกลางฝ่ามือ (ค่าประมาณจาก LiDAR)']);
 const esc = t => String(t).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-let lastText = '';
-
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const NEED = [4, 2, 2, 2, 2, 2, 2, 2, 2];               // frames wanted: straight down, then 8 tilt directions
-let scanStop = false, zoneCount = new Array(9).fill(0), zoneNow = -1;
-function zoneOf(P, cenImg) {
-  const hc = lift(P, cenImg, 0), dx = P.F[0] - hc[0], dy = P.F[1] - hc[1];
-  const tilt = Math.atan(Math.hypot(dx, dy) / P.D) * 180 / Math.PI;
-  if (tilt < 7) return {z: 0, tilt, deep: true};
-  const Fi = applyH(P.toImg, P.F), ang = Math.atan2(Fi[1] - cenImg[1], Fi[0] - cenImg[0]);
-  return {z: 1 + (Math.floor(((ang + Math.PI) / (2 * Math.PI)) * 8 + 0.5) % 8), tilt, ang, deep: tilt >= 14};
-}
-function drawRing() {
-  const W = ov.width, H = ov.height, r = Math.min(W, H) * 0.11, cx = W / 2, cy = H - r * 1.7;
-  og.fillStyle = 'rgba(0,0,0,.45)'; og.beginPath(); og.arc(cx, cy, r * 1.32, 0, 7); og.fill();
-  og.lineWidth = r * 0.32; og.lineCap = 'butt';
-  for (let k = 0; k < 8; k++) {
-    const a0 = -Math.PI + (k - 0.5) * Math.PI / 4 + 0.06, a1 = a0 + Math.PI / 4 - 0.12, z = k + 1;
-    og.strokeStyle = zoneNow === z ? '#f5c400' : zoneCount[z] >= NEED[z] ? '#39d96b' : 'rgba(255,255,255,.28)';
-    og.beginPath(); og.arc(cx, cy, r, a0, a1); og.stroke();
-  }
-  og.fillStyle = zoneNow === 0 ? '#f5c400' : zoneCount[0] >= NEED[0] ? '#39d96b' : 'rgba(255,255,255,.28)';
-  og.beginPath(); og.arc(cx, cy, r * 0.42, 0, 7); og.fill();
-}
-async function scan() {
-  capturing = true; running = false; scanStop = false;
-  $('measure').hidden = true; $('finish').hidden = false; $('finish').disabled = true;
-  while (busy) await sleep(20);
-  const test = window.__testSource;
-  const W = test ? test.imgs[0].width : video.videoWidth, H = test ? test.imgs[0].height : video.videoHeight;
-  full.width = W; full.height = H;
-  if (ov.width !== W || ov.height !== H) { ov.width = W; ov.height = H; }
-  zoneCount = new Array(9).fill(0); zoneNow = -1;
-  const results = []; let tries = 0, keptShots = 0; const t0 = performance.now();
-  while (!scanStop && performance.now() - t0 < 45000) {
-    if (test) fg.drawImage(test.imgs[tries % test.imgs.length], 0, 0); else fg.drawImage(video, 0, 0, W, H);
-    const lm = test ? test.lms[tries % test.lms.length].map(p => [...p]) : await detectOn(full);
-    tries++;
-    const q = quadFromVideo(full);
-    lastLm = lm; if (q) { lastQuad = q; lastQuadT = performance.now(); }
-    zoneNow = -1;
-    let ok = lm && q && bendDeg(lm) <= 30, P = null, r = null;
-    if (ok) { const mg = 0.01 * W; ok = !lm.some(p => p[0] < mg || p[1] < mg || p[0] > W - mg || p[1] > H - mg); }
-    if (ok) {
-      const img = fg.getImageData(0, 0, W, H).data;
-      P = paperModel(refineQuad(img, W, H, orderQuad(q)), W, H);
-      r = P && measureFrame(img, W, H, lm, P);
-    }
-    if (r) {
-      const zt = zoneOf(P, r.cen);
-      r.lm = lm; r.P = P; r.zone = zt.z; r.tilt = zt.tilt; zoneNow = zt.z;
-      if (zt.tilt < 12 && keptShots < 6) {          // keep a few near-overhead pictures for the result image
-        const c = document.createElement('canvas'), k = Math.min(1, 1400 / Math.max(W, H));
-        c.width = Math.round(W * k); c.height = Math.round(H * k); c.getContext('2d').drawImage(full, 0, 0, c.width, c.height);
-        r.canvas = c; r.ck = k; keptShots++;
-      }
-      results.push(r); if (zt.deep) zoneCount[zt.z]++;
-    }
-    draw(); drawRing();
-    const got = zoneCount.reduce((t, c, i) => t + Math.min(c, NEED[i]), 0), need = NEED.reduce((a, b) => a + b, 0);
-    $('progi').style.width = Math.round(got / need * 100) + '%';
-    const missing = zoneCount.filter((c, i) => c < NEED[i]).length;
-    const tiltTxt = r ? ` · มุม ${r.tilt.toFixed(0)}°` : '';
-    $('status').textContent = r ? (r.zone > 0 && r.tilt < 14 ? `เลื่อนมือถือออกไปอีกนิด ให้เอียงมากขึ้น${tiltTxt}` : missing ? `เลื่อนมือถือไปทางช่องที่ยังเทา แล้วหันกล้องกลับมาที่มือ (เหลือ ${missing} ช่อง)${tiltTxt}` : `ครบทุกมุมแล้ว · ได้ ${results.length} เฟรม`)
-      : 'ไม่เห็นมือหรือกระดาษครบ ค่อย ๆ ขยับให้เห็นกระดาษทั้งแผ่น';
-    $('finish').disabled = results.length < 10;
-    if (!missing && results.length >= 26) break;
-    await sleep(test ? 0 : 10);
-  }
-  $('progi').style.width = '0'; capturing = false; zoneNow = -1;
-  $('finish').hidden = true; $('measure').hidden = false;
-  if (results.length < 5) { $('status').textContent = `วัดได้แค่ ${results.length} เฟรม ลองใหม่: เห็นมุมกระดาษครบ กางนิ้ว ขยับช้า ๆ`; running = true; loop(); return; }
-  showResults(results, W, H, tries);
-}
-
-// thickness from several viewing angles: a round-ish finger of half-width a and half-thickness b seen at angle θ
-// projects to width w with (w cosθ / 2)^2 = a^2 cos^2θ + b^2 sin^2θ  -> least squares for a^2, b^2
-function fitFinger(frames, f) {
-  const rows = frames.map(fr => fr.raw && fr.raw[f] ? {r: fr.raw[f], P: fr.P} : null).filter(Boolean);
-  if (rows.length < 8) return null;
-  const solve2 = pts => {
-    let S11 = 0, S12 = 0, S22 = 0, T1 = 0, T2 = 0;
-    for (const p of pts) { S11 += p.c2 * p.c2; S12 += p.c2 * p.s2; S22 += p.s2 * p.s2; T1 += p.y * p.c2; T2 += p.y * p.s2; }
-    const det = S11 * S22 - S12 * S12;
-    return Math.abs(det) < 1e-9 ? null : [(T1 * S22 - T2 * S12) / det, (S11 * T2 - S12 * T1) / det];
-  };
-  let h = 8, ab = null, pts = [];
-  for (let it = 0; it < 3; it++) {
-    pts = rows.map(({r, P}) => {
-      const A = lift(P, r.e1, h), B = lift(P, r.e2, h), mid = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, h];
-      const c = obliqueCos(P, mid, r.a, r.b, h), w = d3(A, B);
-      return {y: (w * c / 2) ** 2, c2: c * c, s2: 1 - c * c};
-    });
-    const s2 = pts.map(p => p.s2);
-    if (Math.max(...s2) - Math.min(...s2) < 0.04) return null;   // not enough different angles
-    ab = solve2(pts);
-    if (!ab) return null;
-    const res = pts.map(p => p.y - ab[0] * p.c2 - ab[1] * p.s2), mad = median(res.map(Math.abs)) + 1e-6;
-    pts = pts.filter((p, i) => Math.abs(res[i]) < 3 * 1.4826 * mad);
-    ab = solve2(pts) || ab;
-    if (ab[0] <= 0 || ab[1] <= 0) return null;
-    h = Math.sqrt(ab[1]);
-  }
-  const a = Math.sqrt(ab[0]), b = Math.sqrt(ab[1]);
-  if (b / a < 0.5 || b / a > 1.3) return null;
-  const half = k => { const sub = pts.filter((_, i) => i % 2 === k), x = sub.length >= 5 && solve2(sub); return x && x[0] > 0 && x[1] > 0 ? 2 * Math.sqrt(x[1]) : null; };
-  const t1 = half(0), t2 = half(1);
-  return {thick: 2 * b, a, b, n: pts.length, lo: Math.min(...[t1, t2, 2 * b].filter(Boolean)), hi: Math.max(...[t1, t2, 2 * b].filter(Boolean))};
-}
 
 function summarize(results) {
   const out = {};
   for (const [k] of METRICS) {
-    if (/_(thickness|circ)$/.test(k)) continue;
     const v = results.map(r => r.m[k]).filter(x => x != null && isFinite(x));
     if (!v.length) { out[k] = null; continue; }
-    const md = median(v), mad = median(v.map(x => Math.abs(x - md))) + 1e-6, kept = v.filter(x => Math.abs(x - md) <= 3 * 1.4826 * mad + 0.5);
+    const md = median(v), mad = median(v.map(x => Math.abs(x - md))) + 1e-6;
+    const kept = v.filter(x => Math.abs(x - md) <= 3 * 1.4826 * mad + 0.5);
     out[k] = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
   }
   return out;
 }
-function showResults(all, W, H, tries) {
-  // frames from different angles have different mm-per-pixel, so judge consistency on the measured lengths instead
-  const mL = median(all.map(r => r.m.hand_length).filter(Boolean)), mM = median(all.map(r => r.m.middle_length).filter(Boolean));
-  let results = all.filter(r => r.m.hand_length && Math.abs(r.m.hand_length / mL - 1) < 0.03 && (!r.m.middle_length || Math.abs(r.m.middle_length / mM - 1) < 0.04));
-  if (results.length < 3) results = all;
-  const sum = summarize(results);
-  for (const f of ['index', 'middle', 'ring', 'little']) {
-    const fit = fitFinger(results, f), w = sum[f + '_width'];
-    if (!fit || !w) { sum[f + '_thickness'] = sum[f + '_circ'] = null; continue; }
-    sum[f + '_thickness'] = {median: fit.thick, p25: fit.lo, p75: fit.hi, n: fit.n};
-    const ram = (a, b) => { const hh = (a - b) ** 2 / (a + b) ** 2; return Math.PI * (a + b) * (1 + 3 * hh / (10 + Math.sqrt(4 - 3 * hh))); };
-    sum[f + '_circ'] = {median: ram(w.median / 2, fit.thick / 2), p25: ram(w.p25 / 2, fit.lo / 2), p75: ram(w.p75 / 2, fit.hi / 2), n: fit.n};
-  }
-  const dev = r => ['hand_length', 'hand_width', 'middle_length', 'index_width'].reduce((t, k) => t + (r.m[k] != null && sum[k] ? Math.abs(r.m[k] / sum[k].median - 1) : 0.05), 0);
-  const shots = results.filter(r => r.canvas);
-  const best = (shots.length ? shots : all.filter(r => r.canvas)).reduce((b, r) => dev(r) < dev(b) ? r : b, (shots.length ? shots : all.filter(r => r.canvas))[0]);
+function renderTable(sum) {
   let html = '', g = 0;
   METRICS.forEach(([k, label, how], i) => {
-    while (g < GROUPS.length && GROUPS[g][1] === i) { html += `<tr class="grp"><td colspan="4">${esc(GROUPS[g][0])}</td></tr>`; g++; }
+    while (g < GROUPS.length && GROUPS[g][1] === i) { html += `<tr class="grp"><td colspan="6">${esc(GROUPS[g][0])}</td></tr>`; g++; }
     const s = sum[k];
-    if (!s && /_(thickness|circ)$/.test(k)) how = 'ไม่พอคำนวณ: ตอนสแกนให้เลื่อนมือถือไปซ้าย–ขวาให้เอียงมากขึ้น (เกิน 20°) และกางนิ้วให้มีช่องว่าง';
-    html += `<tr data-v="${s ? s.median.toFixed(2) : ''}"><td><b>${esc(label)}</b><div class="how">${esc(how)}</div></td><td class="v">${s ? s.median.toFixed(1) + `<div class="how">± ${((s.p75 - s.p25) / 2).toFixed(1)}</div>` : '—'}</td>` +
+    html += `<tr data-v="${s ? s.median.toFixed(2) : ''}"><td class="lab"><b>${esc(label)}</b><div class="how">${esc(how)}</div></td>` +
+      `<td class="v">${s ? s.median.toFixed(1) : '—'}</td><td class="v rng">${s ? s.p25.toFixed(1) + '–' + s.p75.toFixed(1) : ''}</td><td class="v n">${s ? s.n : 0}</td>` +
       `<td><input type="number" inputmode="decimal" step="0.1" placeholder="มม." aria-label="${esc(label)} ที่วัดเอง"></td><td class="v diff"></td></tr>`;
   });
   $('tb').innerHTML = html;
   for (const tr of $('tb').querySelectorAll('tr[data-v]')) {
     const inp = tr.querySelector('input'), cell = tr.querySelector('.diff'), v = parseFloat(tr.dataset.v);
-    inp.addEventListener('input', () => { const x = parseFloat(inp.value); if (isNaN(x) || isNaN(v)) { cell.textContent = ''; return; } const d = v - x, c = Math.abs(d) <= 2 ? 'good' : Math.abs(d) <= 5 ? 'mid' : 'badc'; cell.innerHTML = `<span class="${c}">${d > 0 ? '+' : ''}${d.toFixed(1)}</span>`; });
+    inp.addEventListener('input', () => {
+      const x = parseFloat(inp.value);
+      if (isNaN(x) || isNaN(v)) { cell.textContent = ''; return; }
+      const d = v - x, cls = Math.abs(d) <= 2 ? 'good' : Math.abs(d) <= 5 ? 'mid' : 'bad';
+      cell.innerHTML = `<span class="${cls}">${d > 0 ? '+' : ''}${d.toFixed(1)}<br><small>${(d / x * 100).toFixed(1)}%</small></span>`;
+    });
   }
+}
+function drawBest(best, W, H) {
   const lm = best.lm;
   let x0 = Math.min(...lm.map(p => p[0])), x1 = Math.max(...lm.map(p => p[0])), y0 = Math.min(...lm.map(p => p[1])), y1 = Math.max(...lm.map(p => p[1]));
-  const pad = 0.3 * Math.max(x1 - x0, y1 - y0); x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(W, x1 + pad); y1 = Math.min(H, y1 + pad);
-  const sc = Math.min(1, 1100 / Math.max(x1 - x0, y1 - y0)), cv = $('shot');
-  cv.width = Math.round((x1 - x0) * sc); cv.height = Math.round((y1 - y0) * sc);
-  const c = cv.getContext('2d');
-  c.drawImage(best.canvas, x0 * best.ck, y0 * best.ck, (x1 - x0) * best.ck, (y1 - y0) * best.ck, 0, 0, cv.width, cv.height);
+  const pad = 0.32 * Math.max(x1 - x0, y1 - y0);
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(W, x1 + pad); y1 = Math.min(H, y1 + pad);
+  const sc = Math.min(1, 1100 / Math.max(x1 - x0, y1 - y0));
+  const cv = $('cv'); cv.width = Math.round((x1 - x0) * sc); cv.height = Math.round((y1 - y0) * sc);
+  const g = cv.getContext('2d');
+  g.drawImage(best.canvas, x0, y0, x1 - x0, y1 - y0, 0, 0, cv.width, cv.height);
   const T = p => [(p[0] - x0) * sc, (p[1] - y0) * sc];
-  const lw = Math.max(2, cv.width / 300);
-  c.strokeStyle = '#39ff14'; c.lineWidth = lw;
-  for (const [a, b] of BONES) { c.beginPath(); c.moveTo(...T(lm[a])); c.lineTo(...T(lm[b])); c.stroke(); }
-  c.fillStyle = '#ff2d2d'; for (const p of lm) { const q = T(p); c.beginPath(); c.arc(q[0], q[1], lw * 1.6, 0, 7); c.fill(); }
-  const fs = Math.max(14, cv.width / 40), cen = T([0, 5, 9, 13, 17].reduce((s, i) => [s[0] + lm[i][0] / 5, s[1] + lm[i][1] / 5], [0, 0]));
-  c.font = `700 ${fs}px -apple-system, sans-serif`;
+  const r = best.roi, tint = g.getImageData(0, 0, cv.width, cv.height);
+  for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) {
+    const X = x / sc + x0, Y = y / sc + y0, mx = Math.floor((X - r.X0) * r.s), my = Math.floor((Y - r.Y0) * r.s);
+    if (mx >= 0 && my >= 0 && mx < r.mw && my < r.mh && best.mask[my * r.mw + mx]) { const o = (y * cv.width + x) * 4; tint.data[o] = tint.data[o] * 0.6 + 24; tint.data[o + 1] = tint.data[o + 1] * 0.6 + 90; tint.data[o + 2] = tint.data[o + 2] * 0.6 + 40; }
+  }
+  g.putImageData(tint, 0, 0);
+  g.lineCap = 'round';
+  g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2;
+  for (const id of Object.values(FINGERS)) { g.beginPath(); [0, ...id].forEach((i, k) => { const p = T(lm[i]); k ? g.lineTo(...p) : g.moveTo(...p); }); g.stroke(); }
+  g.fillStyle = '#ff4136'; for (const p of lm) { const q = T(p); g.beginPath(); g.arc(q[0], q[1], 4, 0, 7); g.fill(); }
+  const fs = Math.max(14, cv.width / 42), cen = T([0, 5, 9, 13, 17].reduce((s, i) => [s[0] + lm[i][0] / 5, s[1] + lm[i][1] / 5], [0, 0]));
+  g.font = `600 ${fs}px "IBM Plex Mono", monospace`;
   for (const [a, b, label] of best.lines) {
     const A = T(a), B = T(b);
-    c.strokeStyle = '#f5c400'; c.lineWidth = lw * 1.4; c.beginPath(); c.moveTo(...A); c.lineTo(...B); c.stroke();
-    const far = len2(v2(A, cen)) >= len2(v2(B, cen)) ? [A, B] : [B, A], u = unit2(v2(far[1], far[0])), tw = c.measureText(label).width;
-    const ax = far[0][0] + u[0] * 12, ay = far[0][1] + u[1] * 12, ox = u[0] < -0.3 ? ax - tw : u[0] > 0.3 ? ax : ax - tw / 2, oy = u[1] > 0.3 ? ay + fs : u[1] < -0.3 ? ay : ay + fs / 2;
-    c.lineWidth = 5; c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(label, ox, oy); c.fillStyle = '#f5c400'; c.fillText(label, ox, oy);
+    g.strokeStyle = '#f5c400'; g.lineWidth = 3; g.beginPath(); g.moveTo(...A); g.lineTo(...B); g.stroke();
+    const far = len2(v2(A, cen)) >= len2(v2(B, cen)) ? [A, B] : [B, A], u = unit2(v2(far[1], far[0]));
+    const tw = g.measureText(label).width, ax = far[0][0] + u[0] * 12, ay = far[0][1] + u[1] * 12;
+    const ox = u[0] < -0.3 ? ax - tw : u[0] > 0.3 ? ax : ax - tw / 2, oy = u[1] > 0.3 ? ay + fs : u[1] < -0.3 ? ay : ay + fs / 2;
+    g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(label, ox, oy); g.fillStyle = '#f5c400'; g.fillText(label, ox, oy);
   }
-  const D = median(results.map(r => r.P.D));
-  const tilts = results.map(r => r.tilt);
-  $('meta').textContent = `ใช้ ${results.length} เฟรม (ตัด ${all.length - results.length} เฟรมที่ค่าแกว่งผิดปกติ) จาก ${tries} ครั้งที่ลอง · เอียงสูงสุด ${Math.max(...tilts).toFixed(0)}° · กล้องสูงจากกระดาษ ~${(D / 10).toFixed(0)} ซม. · ภาพ ${W}×${H}`;
-  lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
-  window.__result = {summary: sum, frames: results.length, D, maxTilt: Math.max(...tilts), per: all.map(r => ({z: r.zone, t: +r.tilt.toFixed(1), sc: r.scale, kept: results.includes(r), m: r.m}))};
-  $('live').hidden = true; $('res').hidden = false;
-  window.scrollTo(0, 0);
+  // height map
+  const hv = $('hv'), dw = best.depthW, dh = best.depthH, j0 = Math.floor(x0 / W * dw), j1 = Math.ceil(x1 / W * dw), i0 = Math.floor(y0 / H * dh), i1 = Math.ceil(y1 / H * dh);
+  hv.width = Math.max(1, j1 - j0); hv.height = Math.max(1, i1 - i0);
+  const hg = hv.getContext('2d'), im = hg.createImageData(hv.width, hv.height);
+  for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) {
+    const t = Math.max(0, Math.min(1, best.height[i * dw + j] / 30)), o = ((i - i0) * hv.width + (j - j0)) * 4;
+    im.data[o] = 255 * Math.min(1, Math.max(0, 1.5 - Math.abs(4 * t - 3))); im.data[o + 1] = 255 * Math.min(1, Math.max(0, 1.5 - Math.abs(4 * t - 2))); im.data[o + 2] = 255 * Math.min(1, Math.max(0, 1.5 - Math.abs(4 * t - 1))); im.data[o + 3] = 255;
+  }
+  hg.putImageData(im, 0, 0);
+  hv.style.imageRendering = 'pixelated';
 }
 
-$('start').addEventListener('click', start);
-$('measure').addEventListener('click', () => scan().catch(e => { capturing = false; $('finish').hidden = true; $('measure').hidden = false; $('status').textContent = 'ผิดพลาด: ' + e.message; running = true; loop(); }));
-$('finish').addEventListener('click', () => { scanStop = true; });
-let torchOn = false;
-$('torch').addEventListener('click', async () => {
-  const tr = video.srcObject && video.srcObject.getVideoTracks()[0];
-  if (!tr) return;
-  try { await tr.applyConstraints({advanced: [{torch: !torchOn}]}); torchOn = !torchOn; $('torch').textContent = torchOn ? 'ปิดไฟแฟลช' : 'เปิดไฟแฟลช'; }
-  catch (e) { $('torch').textContent = 'เครื่องนี้เปิดไฟจากเว็บไม่ได้'; $('torch').disabled = true; }
+// ------------------------------------------------------------------ main flow
+let lastText = '';
+async function run(file) {
+  $('out').style.display = 'none';
+  say('กำลังอ่านไฟล์…', 0.02);
+  if (typeof DecompressionStream === 'undefined') throw new Error('เบราว์เซอร์นี้แตก zip ไม่ได้ ให้อัปเดต iOS หรือใช้ Safari/Chrome รุ่นใหม่');
+  const ds = await loadDataset(file);
+  say('กำลังเปิดวิดีโอ…', 0.05);
+  const video = await makeVideo(await ds.zip.blob(ds.rgbName, 'video/mp4'));
+  const N = ds.frames.length, dur = video.duration, rot = video.videoHeight > video.videoWidth;
+  const W = rot ? video.videoHeight : video.videoWidth, H = rot ? video.videoWidth : video.videoHeight;
+  const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
+  const g = canvas.getContext('2d', {willReadFrequently: true});
+  let rotDir = 1;
+  const grab = async k => {
+    await seek(video, (k + 0.5) * dur / N);
+    if (!rot) g.drawImage(video, 0, 0, W, H);
+    else { g.save(); g.translate(W / 2, H / 2); g.rotate(rotDir * Math.PI / 2); g.drawImage(video, -H / 2, -W / 2, H, W); g.restore(); }
+  };
+  if (!ds.debugLm) { say('กำลังโหลดตัวติดตามมือ (ครั้งแรกราว 20 MB)…', 0.08); await initHands(); }
+  const depthOf = async k => decodePNG(await ds.zip.bytes(ds.root + 'depth/' + String(k).padStart(6, '0') + '.png'));
+  const confOf = async k => { const n = ds.root + 'confidence/' + String(k).padStart(6, '0') + '.png'; return ds.zip.entries.has(n) ? decodePNG(await ds.zip.bytes(n)) : null; };
+
+  // pass 1: track the hand in up to 60 frames, keep the sharpest with straight fingers
+  const step = Math.max(1, Math.floor(N / 60)), cands = [], rejects = {};
+  const bump = r => { rejects[r] = (rejects[r] || 0) + 1; };
+  let checked = 0, rotChecked = !rot;
+  for (let n = 0; n < N; n += step) {
+    const k = ds.frames[n];
+    await grab(n);
+    let det = ds.debugLm ? (ds.debugLm[k] ? {lm: ds.debugLm[k], score: 1} : null) : await detect(canvas);
+    checked++;
+    say(`ติดตามมือ เฟรม ${checked}/${Math.ceil(N / step)}`, 0.1 + 0.5 * n / N);
+    if (det && !rotChecked) {                                 // portrait video: pick the rotation whose hand sits on raised LiDAR pixels
+      const dpt = await depthOf(k), tryRot = async dir => { rotDir = dir; await grab(n); const d = await detect(canvas); if (!d) return [-1, null]; const pts = d.lm.map(p => dpt.data[Math.min(dpt.h - 1, (p[1] / H * dpt.h) | 0) * dpt.w + Math.min(dpt.w - 1, (p[0] / W * dpt.w) | 0)]); return [-median(pts), d]; };
+      const a = await tryRot(1), b = await tryRot(-1);
+      rotDir = a[0] >= b[0] ? 1 : -1; det = a[0] >= b[0] ? a[1] : b[1]; rotChecked = true;
+    }
+    if (!det) { bump('ไม่เจอมือ'); continue; }
+    const lm = det.lm, mg = 0.02 * W;
+    if (lm.some(p => p[0] < mg || p[0] > W - mg || p[1] < mg || p[1] > H - mg)) { bump('มือออกนอกภาพ'); continue; }
+    const bend = bendDeg(lm);
+    if (bend > 30) { bump('นิ้วงอ'); continue; }
+    let x0 = Math.max(0, Math.min(...lm.map(p => p[0])) | 0), y0 = Math.max(0, Math.min(...lm.map(p => p[1])) | 0);
+    const ww = Math.max(4, (Math.max(...lm.map(p => p[0])) | 0) - x0), hh = Math.max(4, (Math.max(...lm.map(p => p[1])) | 0) - y0);
+    const d = g.getImageData(x0, y0, ww, hh).data;
+    let sum = 0, sum2 = 0, cnt = 0;
+    for (let y = 2; y < hh - 2; y += 2) for (let x = 2; x < ww - 2; x += 2) { const o = (y * ww + x) * 4, L = v => d[v] + d[v + 1] + d[v + 2]; const lap = 4 * L(o) - L(o - 8) - L(o + 8) - L(o - ww * 8) - L(o + ww * 8); sum += lap; sum2 += lap * lap; cnt++; }
+    const sharp = cnt ? sum2 / cnt - (sum / cnt) ** 2 : 0;
+    cands.push({q: sharp * det.score / (1 + bend / 10), n, k, lm, score: det.score});
+  }
+  cands.sort((a, b) => b.q - a.q);
+  const chosen = cands.slice(0, 12);
+  if (!chosen.length) throw new Error('ไม่เจอมือที่ใช้ได้ (' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') + ')');
+
+  // pass 2: measure
+  const results = [];
+  for (let c = 0; c < chosen.length; c++) {
+    const ch = chosen[c];
+    say(`วัดเฟรมที่ดีที่สุด ${c + 1}/${chosen.length}`, 0.62 + 0.35 * c / chosen.length);
+    await grab(ch.n);
+    const depth = await depthOf(ch.k), conf = await confOf(ch.k);
+    const K = scaledK(ds.intr[ch.k] || ds.fallbackK || Object.values(ds.intr)[0], W);
+    const img = g.getImageData(0, 0, W, H).data;
+    const r = measureFrame(img, W, H, depth, conf, K, ch.lm);
+    if (r.reject) { bump(r.reject); continue; }
+    r.lm = ch.lm; r.k = ch.k; r.depthW = depth.w; r.depthH = depth.h;
+    if (!results.length) { const keepCv = document.createElement('canvas'); keepCv.width = W; keepCv.height = H; keepCv.getContext('2d').drawImage(canvas, 0, 0); r.canvas = keepCv; }
+    results.push(r);
+    await new Promise(res => setTimeout(res, 0));
+  }
+  if (!results.length) throw new Error('วัดไม่ได้ (' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') + ')');
+  const sum = summarize(results);
+  renderTable(sum);
+  drawBest(results[0], W, H);
+  const dist = median(results.map(r => r.dist));
+  $('meta').textContent = `ใช้ ${results.length} เฟรม จากที่ติดตาม ${checked} เฟรม · ระยะกล้องถึงโต๊ะ ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '');
+  lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
+  window.__result = {summary: sum, frames: results.length, checked, dist};
+  $('out').style.display = 'block';
+  say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
+  URL.revokeObjectURL(video.src);
+}
+
+$('file').addEventListener('change', e => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  $('fname').textContent = f.name;
+  run(f).catch(err => { say('ผิดพลาด: ' + (err && err.message ? err.message : err), 0); window.__error = String(err && err.stack || err); });
 });
-$('again').addEventListener('click', () => { $('res').hidden = true; $('live').hidden = false; $('status').textContent = 'วางมือบนกระดาษ A4 ให้เห็นกระดาษทั้งแผ่น'; running = true; loop(); });
-$('copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(lastText); $('copied').textContent = 'คัดลอกแล้ว'; } catch (e) { $('copied').textContent = 'คัดลอกไม่ได้'; } });
+$('pickBtn').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(lastText); $('copied').textContent = 'คัดลอกแล้ว'; }
+  catch (e) { $('copied').textContent = 'คัดลอกไม่ได้ในหน้านี้'; }
+});
 }
 </script>
 </body>
