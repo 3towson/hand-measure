@@ -77,7 +77,7 @@ td input{width:86px;font:16px 'IBM Plex Mono',monospace;padding:6px;border:1px s
 <div class="step note">
 <b>อ่านผลอย่างไร</b><br>
 • ความยาวและความกว้างคำนวณจากภาพสีความละเอียดสูง ใช้ LiDAR แค่บอกระยะและพื้นโต๊ะ จึงควรแม่นที่สุด<br>
-• ความหนานิ้วคำนวณจากขอบนิ้วที่เห็นในหลายมุม จึงต้องเอียงมือถือไปทางนิ้วโป้งและนิ้วก้อยตอนอัด ความหนาฝ่ามือได้จาก LiDAR โดยตรงซึ่งหยาบกว่า<br>
+• ความหนาและเส้นรอบนิ้วตอนนี้ประมาณจากความกว้าง โดยถือว่าโคนนิ้วเกือบกลม ตัวคูณได้จากการเทียบสายวัดกับมือจริง 1 คน (คลาดราว ±2–4 มม.) ยิ่งเก็บข้อมูลหลายคนยิ่งแม่น ความหนาฝ่ามือได้จาก LiDAR โดยตรง<br>
 • จุดข้อนิ้วจาก AI อยู่ในเนื้อ ไม่ตรงรอยพับผิวหนัง ถ้าความยาวคลาดเท่า ๆ กันทุกครั้ง แปลว่าต้องปรับเทียบ<br>
 • ช่องที่ขึ้น — แปลว่าวัดไม่ได้ เช่น นิ้วชิดกันหรือนิ้วออกนอกภาพ ให้อัดใหม่โดยกางนิ้วเล็กน้อย
 </div>
@@ -381,8 +381,8 @@ for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
   METRICS.push([f + '_length', 'ความยาว', f === 'thumb' ? 'จากข้อที่ใกล้ฝ่ามือถึงปลายนิ้ว' : 'ปุ่มข้อโคนนิ้วหลังมือถึงปลายนิ้ว นิ้วเหยียดตรง']);
   METRICS.push([f + '_width', 'ความกว้าง ท่อนโคน', 'เวอร์เนียกลางท่อนโคนนิ้ว ซ้าย–ขวา']);
   if (f !== 'thumb') METRICS.push([f + '_width2', 'ความกว้าง ท่อนกลาง', 'เวอร์เนียกลางท่อนกลางนิ้ว']);
-  METRICS.push([f + '_thickness', 'ความหนา ท่อนโคน', 'เวอร์เนียกลางท่อนโคน หลังนิ้ว–ท้องนิ้ว (คำนวณจากขอบนิ้วหลายมุม)']);
-  METRICS.push([f + '_circ', 'เส้นรอบ ท่อนโคน', 'พันเชือกรอบท่อนโคนนิ้ว (คำนวณจากความกว้าง + ความหนา)']);
+  METRICS.push([f + '_thickness', 'ความหนา ท่อนโคน', 'ประมาณจากความกว้าง (ปรับเทียบจากมือจริง 1 คน)']);
+  METRICS.push([f + '_circ', 'เส้นรอบ ท่อนโคน', 'พันสายวัดรอบโคนนิ้ว (ประมาณจากความกว้าง ปรับเทียบจากมือจริง 1 คน)']);
 }
 GROUPS.push(['ฝ่ามือ', METRICS.length]);
 METRICS.push(['palm_thickness', 'ความหนาฝ่ามือ', 'จากโต๊ะถึงหลังมือกลางฝ่ามือ (ค่าประมาณจาก LiDAR)']);
@@ -423,6 +423,7 @@ function fitFinger(frames, f) {
   return {thick: 2 * b, n: pts.length, lo: Math.min(...all), hi: Math.max(...all)};
 }
 
+const CIRC_K = 0.99;
 function summarize(results) {
   const out = {};
   for (const [k] of METRICS) {
@@ -442,15 +443,22 @@ function summarize(results) {
     out._crease.off = median(results.map(r => r.m._crease_off).filter(x => x != null));
   }
   out._short = 0;
-  const ram = (a, b) => ramanujan(a, b);
+  out._mv = {};
+  // Thickness and circumference: on a real hand the multi-angle fit came out 7-10 mm too thick, so it is kept only for
+  // checking (window.__result.summary._mv). The values shown come from the width: the base of a finger is close to round.
+  // CIRC_K = measured circumference / (pi x width), from tape measurements of one hand (index 0.99, middle 1.05,
+  // ring 0.97, little 0.96). It needs more hands before it can be trusted.
   for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
     out[f + '_thickness'] = out[f + '_circ'] = null;
-    if (f === 'thumb') continue;                       // the thumb lies on its side, its thickness is not seen this way
-    const fit = fitFinger(results, f), w = out[f + '_width'];
-    if (fit && fit.short) { out._short = Math.max(out._short, fit.spread); continue; }
-    if (!fit || !w) continue;
-    out[f + '_thickness'] = {median: fit.thick, p25: fit.lo, p75: fit.hi, n: fit.n};
-    out[f + '_circ'] = {median: ram(w.median / 2, fit.thick / 2), p25: ram(w.p25 / 2, fit.lo / 2), p75: ram(w.p75 / 2, fit.hi / 2), n: fit.n};
+    if (f === 'thumb') continue;                       // the thumb lies on its side; its width in view is not its width
+    const w = out[f + '_width'];
+    const fit = fitFinger(results, f);
+    if (fit && fit.short) out._short = Math.max(out._short, fit.spread);
+    else if (fit) out._mv[f] = +fit.thick.toFixed(1);
+    if (!w) continue;
+    const th = x => 2 * (CIRC_K * x - x / 2), ci = x => CIRC_K * Math.PI * x;
+    out[f + '_thickness'] = {median: th(w.median), p25: th(w.p25), p75: th(w.p75), n: w.n};
+    out[f + '_circ'] = {median: ci(w.median), p25: ci(w.p25), p75: ci(w.p75), n: w.n};
   }
   return out;
 }
@@ -459,7 +467,7 @@ function renderTable(sum) {
   METRICS.forEach(([k, label, how], i) => {
     while (g < GROUPS.length && GROUPS[g][1] === i) { html += `<tr class="grp"><td colspan="6">${esc(GROUPS[g][0])}</td></tr>`; g++; }
     const s = sum[k];
-    if (!s && /_(thickness|circ)$/.test(k) && k !== 'palm_thickness') how = k.startsWith('thumb') ? 'ยังวัดนิ้วโป้งแบบนี้ไม่ได้ เพราะนิ้วโป้งวางตะแคง' : 'ต้องอัดใหม่: ระหว่างอัดเลื่อนมือถือไปทางนิ้วโป้งแล้วไปทางนิ้วก้อย ให้เอียงราว 25°';
+    if (!s && /_(thickness|circ)$/.test(k) && k !== 'palm_thickness') how = k.startsWith('thumb') ? 'ยังวัดนิ้วโป้งไม่ได้ เพราะนิ้วโป้งวางตะแคง' : 'วัดความกว้างนิ้วนี้ไม่ได้ เลยประมาณไม่ได้';
     html += `<tr data-v="${s ? s.median.toFixed(2) : ''}"><td class="lab"><b>${esc(label)}</b><div class="how">${esc(how)}</div></td>` +
       `<td class="v">${s ? s.median.toFixed(1) : '—'}</td><td class="v rng">${s ? s.p25.toFixed(1) + '–' + s.p75.toFixed(1) : ''}</td><td class="v n">${s ? s.n : 0}</td>` +
       `<td><input type="number" inputmode="decimal" step="0.1" placeholder="มม." aria-label="${esc(label)} ที่วัดเอง"></td><td class="v diff"></td></tr>`;
@@ -593,7 +601,6 @@ async function runScan(base) {
   drawBest(results[0], W, H);
   const dist = median(results.map(r => r.dist));
   $('meta').textContent = `ใช้ ${results.length} เฟรม จาก ${N} เฟรมที่เก็บ · ระยะกล้องถึงโต๊ะ ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
-    (sum._short ? ` · มุมเอียงข้างนิ้วได้แค่ ~${sum._short.toFixed(0)}° จึงยังคำนวณความหนานิ้วไม่ได้` : '') +
     (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม)` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงใช้จุดข้อมือจากตัวติดตามมือแทน`) : '');
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
   window.__result = {summary: sum, frames: results.length, total: N, dist, rejects, up,
