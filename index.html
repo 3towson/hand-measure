@@ -28,6 +28,7 @@ header p{margin:0;max-width:62ch;color:#cfe0d6}
 .wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,14px)}
 .step{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:18px 0}
 .step h2{font-size:19px;margin:0 0 10px}
+.pose{border:0;padding:0;margin:0 0 12px;display:flex;flex-wrap:wrap;gap:4px 20px}.pose legend{font-weight:600;margin-bottom:4px;padding:0}.pose label{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}.pose input{width:20px;height:20px;accent-color:var(--yel)}
 .pick{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 .btn{appearance:none;border:0;border-radius:10px;background:var(--yel);color:#1b1b12;font:600 16px/1 inherit;padding:14px 20px;min-height:48px;cursor:pointer}
 .btn:focus-visible{outline:3px solid var(--mat);outline-offset:2px}
@@ -48,8 +49,8 @@ ol{margin:8px 0 0;padding-inline-start:22px}li{margin:4px 0}
 <details open><summary>วิธีอัดให้วัดได้แม่น</summary>
 <ol>
 <li>ปูผ้าหรือแผ่นรองสีเรียบที่ตัดกับสีผิว เช่น ดำหรือน้ำเงินเข้ม แสงสว่างพอ</li>
-<li>วางมือคว่ำราบบนโต๊ะ กางนิ้วให้มีช่องว่างระหว่างนิ้ว กางนิ้วโป้งออก มือต้องแนบโต๊ะและนิ่งตลอดการอัด</li>
-<li>ถือ iPhone เหนือมือ 30–35 ซม. ให้เห็นทั้งมือและข้อมือตลอด ไม่ให้ปลายนิ้วหรือข้อมือหลุดขอบภาพ</li>
+<li>แนะนำให้<b>หงายมือ</b> (ด้านที่จับเมาส์หันขึ้น) ให้หลังมือ ข้อมือ และนิ้วแนบโต๊ะ นิ้วเหยียดตรง กางนิ้วให้มีช่องว่าง กางนิ้วโป้งออก มือนิ่งตลอดการอัด · คว่ำมือก็ได้ แต่จะหารอยพับข้อมือไม่ได้</li>
+<li>ถือ iPhone เหนือมือ 30–35 ซม. ให้เห็นทั้งมือและรอยพับข้อมือตลอด ไม่ให้ปลายนิ้วหรือข้อมือหลุดขอบภาพ แสงสว่างพอให้เห็นรอยพับข้อมือชัด</li>
 <li>อัด 15–20 วินาที: เริ่มจากตรงกลาง แล้วค่อย ๆ เลื่อนมือถือไปทางด้านนิ้วโป้งจนเอียงราว 25° (หันกล้องกลับมาที่มือเสมอ) จากนั้นเลื่อนข้ามไปทางด้านนิ้วก้อยให้เอียงพอ ๆ กัน แล้วกลับมาตรงกลาง</li>
 <li>ถ้าไม่เอียงมือถือ จะได้ความยาวและความกว้าง แต่ไม่ได้ความหนาและเส้นรอบนิ้ว</li>
 <li>เปิดแอป Files → เลือกดู → On My iPhone → Stray Scanner → กดค้างที่โฟลเดอร์ที่เพิ่งอัด → Compress จะได้ไฟล์ .zip</li>
@@ -57,6 +58,10 @@ ol{margin:8px 0 0;padding-inline-start:22px}li{margin:4px 0}
 </section>
 <section class="step">
 <h2>2. เลือกไฟล์ .zip แล้ววัด</h2>
+<fieldset class="pose"><legend>ตอนอัด วางมือแบบไหน</legend>
+<label><input type="radio" name="pose" value="up" checked> หงายมือ (วัดจากรอยพับข้อมือ)</label>
+<label><input type="radio" name="pose" value="down"> คว่ำมือ</label>
+</fieldset>
 <div class="pick">
 <label class="btn" for="file" tabindex="0" id="pickBtn">เลือกไฟล์ zip</label>
 <input type="file" id="file" accept=".zip,application/zip">
@@ -344,7 +349,7 @@ function bendDeg(lm) {
 
 // ------------------------------------------------------------------ per frame measurement
 const FH = {index: 8, middle: 8, ring: 7.5, little: 6.5, thumb: 9};   // height of each finger's centre line above the table (mm)
-function measureFrame(img, W, H, depth, conf, K, lm) {
+function measureFrame(img, W, H, depth, conf, K, lm, up) {
   const dw = depth.w, dh = depth.h, sx = W / dw, sy = H / dh;
   const P3 = (i, j) => { const Z = depth.data[i * dw + j], u = (j + 0.5) * sx - 0.5, v = (i + 0.5) * sy - 0.5; return [(u - K[2]) / K[0] * Z, (v - K[3]) / K[1] * Z, Z]; };
   // table plane from depth pixels away from the hand
@@ -435,6 +440,42 @@ function measureFrame(img, W, H, depth, conf, K, lm) {
     return dEst;
   }
 
+  // palm-up: the distal wrist crease is a thin dark line across the wrist. Average the lightness across a strip
+  // along the hand axis, remove the slow trend, and take the most distal clear valley near the wrist landmark.
+  function findCrease() {
+    const ax = unit2(v2(lm[0], lm[9])), pr = [-ax[1], ax[0]];
+    const hw = [];
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const v = hAt(lm[0][0] + dx * sx, lm[0][1] + dy * sy); if (v > 5) hw.push(v); }
+    const hW = hw.length > 10 ? Math.min(60, Math.max(15, median(hw))) : 35;
+    const mmpx = dist3(to3d(lm[0], hW, K, pl), to3d([lm[0][0] + ax[0] * 20, lm[0][1] + ax[1] * 20], hW, K, pl)) / 20;
+    const T0 = -24, T1 = 12, dt = 0.25, prof = [];
+    for (let t = T0; t <= T1 + 1e-9; t += dt) {
+      const c = [lm[0][0] + ax[0] * t / mmpx, lm[0][1] + ax[1] * t / mmpx];
+      let sum = 0, n = 0;
+      for (let q = -6; q <= 6; q += 0.5) {
+        const X = c[0] + pr[0] * q / mmpx, Y = c[1] + pr[1] * q / mmpx;
+        if (inMask(X, Y) !== 1) continue;
+        sum += labAt(X, Y)[0]; n++;
+      }
+      prof.push(n >= 12 ? sum / n : NaN);
+    }
+    if (prof.filter(isNaN).length > prof.length * 0.1) return null;
+    const fill = prof.map((v, i) => isNaN(v) ? prof.find(x => !isNaN(x)) : v);
+    const box = (a, r) => a.map((_, i) => { let s = 0, n = 0; for (let k = Math.max(0, i - r); k <= Math.min(a.length - 1, i + r); k++) { s += a[k]; n++; } return s / n; });
+    const trend = box(fill, 14), res = box(fill.map((v, i) => v - trend[i]), 2);
+    const noise = median(res.map(Math.abs)) * 1.4826 + 1e-6, cand = [];
+    for (let i = 6; i < res.length - 6; i++) {
+      let isMin = true; for (let k = 1; k <= 6; k++) if (res[i] > res[i - k] || res[i] > res[i + k]) { isMin = false; break; }
+      if (isMin && -res[i] > Math.max(1.0, 2.5 * noise)) cand.push({i, d: -res[i]});
+    }
+    if (!cand.length) return null;
+    const dmax = Math.max(...cand.map(c => c.d)), pick = cand.filter(c => c.d >= 0.5 * dmax).reduce((a, b) => b.i > a.i ? b : a);
+    const off = T0 + pick.i * dt, pt = [lm[0][0] + ax[0] * off / mmpx, lm[0][1] + ax[1] * off / mmpx];
+    const hc = []; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const v = hAt(pt[0] + dx * sx, pt[1] + dy * sy); if (v > 5) hc.push(v); }
+    const hC = hc.length > 6 ? Math.min(60, Math.max(15, median(hc))) : hW;
+    return {pt, off, P: to3d(pt, hC, K, pl), e1: [pt[0] + pr[0] * 9 / mmpx, pt[1] + pr[1] * 9 / mmpx], e2: [pt[0] - pr[0] * 9 / mmpx, pt[1] - pr[1] * 9 / mmpx]};
+  }
+
   const m = {}, lines = [];
   const palmPoly = [0, 5, 9, 13, 17].map(i => lm[i]);
   const palmPts = [cen];
@@ -476,10 +517,20 @@ function measureFrame(img, W, H, depth, conf, K, lm) {
       if (f === 'middle') midTip = te;
     }
   }
+  // distance along the table, ignoring the height difference between the two points
+  const flat = (A, B) => { const d = sub(A, B), k = dot(d, pl.n); return norm(sub(d, pl.n.map(x => x * k))); };
   if (midTip) {
-    const A = to3d(lm[0], 12, K, pl), Bp = to3d(midTip, FH.middle, K, pl);
-    m.hand_length = dist3(A, Bp);
-    lines.push([lm[0], midTip, 'Len ' + m.hand_length.toFixed(1)]);
+    const Bp = to3d(midTip, FH.middle, K, pl);
+    m.hand_length = flat(to3d(lm[0], 12, K, pl), Bp);
+    let start = lm[0];
+    if (up) {
+      const cr = findCrease();
+      if (cr) {
+        m._hl_crease = flat(cr.P, Bp); m._crease_off = cr.off; start = cr.pt;
+        lines.push([cr.e1, cr.e2, 'รอยพับ']);
+      }
+    }
+    lines.push([start, midTip, 'Len ' + (m._hl_crease || m.hand_length).toFixed(1)]);
   }
   const dv = v2(lm[17], lm[5]);
   const d1 = edge(lm[5], dv, fw * 1.5), d2 = edge(lm[17], [-dv[0], -dv[1]], fw * 1.5);
@@ -556,6 +607,14 @@ function summarize(results) {
     const md = median(v), mad = median(v.map(x => Math.abs(x - md))) + 1e-6;
     const kept = v.filter(x => Math.abs(x - md) <= 3 * 1.4826 * mad + 0.5);
     out[k] = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
+  }
+  const hc = results.map(r => r.m._hl_crease).filter(x => x != null && isFinite(x));
+  out._crease = {found: hc.length, of: results.length};
+  if (hc.length >= Math.max(3, 0.4 * results.length)) {
+    const md = median(hc), mad = median(hc.map(x => Math.abs(x - md))) + 1e-6, kept = hc.filter(x => Math.abs(x - md) <= 3 * 1.4826 * mad + 0.5);
+    out.hand_length = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
+    out._crease.used = true;
+    out._crease.off = median(results.map(r => r.m._crease_off).filter(x => x != null));
   }
   out._short = 0;
   const ram = (a, b) => ramanujan(a, b);
@@ -639,6 +698,7 @@ async function run(file) {
   $('out').style.display = 'none';
   say('กำลังอ่านไฟล์…', 0.02);
   if (typeof DecompressionStream === 'undefined') throw new Error('เบราว์เซอร์นี้แตก zip ไม่ได้ ให้อัปเดต iOS หรือใช้ Safari/Chrome รุ่นใหม่');
+  const up = (document.querySelector('input[name=pose]:checked') || {}).value !== 'down';
   const ds = await loadDataset(file);
   say('กำลังเปิดวิดีโอ…', 0.05);
   const video = await makeVideo(await ds.zip.blob(ds.rgbName, 'video/mp4'));
@@ -713,7 +773,7 @@ async function run(file) {
     const depth = await depthOf(ch.k), conf = await confOf(ch.k);
     const K = scaledK(ds.intr[ch.k] || ds.fallbackK || Object.values(ds.intr)[0], W);
     const img = g.getImageData(0, 0, W, H).data;
-    const r = measureFrame(img, W, H, depth, conf, K, ch.lm);
+    const r = measureFrame(img, W, H, depth, conf, K, ch.lm, up);
     if (r.reject) { bump(r.reject); continue; }
     r.lm = ch.lm; r.k = ch.k; r.depthW = depth.w; r.depthH = depth.h;
     if (!results.length) { const keepCv = document.createElement('canvas'); keepCv.width = W; keepCv.height = H; keepCv.getContext('2d').drawImage(canvas, 0, 0); r.canvas = keepCv; }
@@ -726,9 +786,10 @@ async function run(file) {
   drawBest(results[0], W, H);
   const dist = median(results.map(r => r.dist));
   $('meta').textContent = `ใช้ ${results.length} เฟรม จากที่ติดตาม ${checked} เฟรม · ระยะกล้องถึงโต๊ะ ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
-    (sum._short ? ` · มุมเอียงข้างนิ้วได้แค่ ~${sum._short.toFixed(0)}° จึงยังคำนวณความหนานิ้วไม่ได้` : '');
+    (sum._short ? ` · มุมเอียงข้างนิ้วได้แค่ ~${sum._short.toFixed(0)}° จึงยังคำนวณความหนานิ้วไม่ได้` : '') +
+    (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม)` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงใช้จุดข้อมือจากตัวติดตามมือแทน`) : '');
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
-  window.__result = {summary: sum, frames: results.length, checked, dist, rejects,
+  window.__result = {summary: sum, frames: results.length, checked, dist, rejects, up,
     per: results.map(r => ({k: r.k, d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), L: r.m.hand_length && +r.m.hand_length.toFixed(1), M: r.m.middle_length && +r.m.middle_length.toFixed(1), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1), w: r.m.middle_width && +r.m.middle_width.toFixed(2)}))};
   $('out').style.display = 'block';
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
