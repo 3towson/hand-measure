@@ -45,12 +45,13 @@ ol{margin:8px 0 0;padding-inline-start:22px}li{margin:4px 0}
 <main class="wrap">
 <section class="step">
 <h2>1. อัดมือด้วยแอป Stray Scanner</h2>
-<details><summary>วิธีอัดให้วัดได้แม่น</summary>
+<details open><summary>วิธีอัดให้วัดได้แม่น</summary>
 <ol>
 <li>ปูผ้าหรือแผ่นรองสีเรียบที่ตัดกับสีผิว เช่น ดำหรือน้ำเงินเข้ม แสงสว่างพอ</li>
-<li>วางมือราบบนโต๊ะ กางนิ้วเล็กน้อยไม่ให้นิ้วชิดกัน กางนิ้วโป้งออก ให้เห็นข้อมือ</li>
-<li>ถือ iPhone เหนือมือ 30–40 ซม. หน้าจอขนานกับโต๊ะ มือทั้งมืออยู่กลางภาพ</li>
-<li>อัดประมาณ 10 วินาที ขยับมือถือช้า ๆ เล็กน้อย มือที่วัดอยู่นิ่ง</li>
+<li>วางมือคว่ำราบบนโต๊ะ กางนิ้วให้มีช่องว่างระหว่างนิ้ว กางนิ้วโป้งออก มือต้องแนบโต๊ะและนิ่งตลอดการอัด</li>
+<li>ถือ iPhone เหนือมือ 30–35 ซม. ให้เห็นทั้งมือและข้อมือตลอด ไม่ให้ปลายนิ้วหรือข้อมือหลุดขอบภาพ</li>
+<li>อัด 15–20 วินาที: เริ่มจากตรงกลาง แล้วค่อย ๆ เลื่อนมือถือไปทางด้านนิ้วโป้งจนเอียงราว 25° (หันกล้องกลับมาที่มือเสมอ) จากนั้นเลื่อนข้ามไปทางด้านนิ้วก้อยให้เอียงพอ ๆ กัน แล้วกลับมาตรงกลาง</li>
+<li>ถ้าไม่เอียงมือถือ จะได้ความยาวและความกว้าง แต่ไม่ได้ความหนาและเส้นรอบนิ้ว</li>
 <li>เปิดแอป Files → เลือกดู → On My iPhone → Stray Scanner → กดค้างที่โฟลเดอร์ที่เพิ่งอัด → Compress จะได้ไฟล์ .zip</li>
 </ol></details>
 </section>
@@ -89,7 +90,7 @@ td input{width:86px;font:16px 'IBM Plex Mono',monospace;padding:6px;border:1px s
 <div class="shot"><canvas id="cv" width="10" height="10" aria-label="เฟรมที่ดีที่สุดพร้อมเส้นวัด"></canvas>
 <p class="cap">สีเขียว = พื้นที่ที่คิดว่าเป็นมือ · เส้นเหลือง = ตำแหน่งที่วัด</p></div>
 <div><div class="shot"><canvas id="hv" width="10" height="10" aria-label="ความสูงเหนือโต๊ะจาก LiDAR"></canvas>
-<p class="cap">ความสูงเหนือโต๊ะจาก LiDAR: น้ำเงิน 0 มม. → แดง 30 มม.</p></div>
+<p class="cap">ความสูงเหนือโต๊ะจาก LiDAR: น้ำเงิน 0 มม. → แดง 30 มม. (ภาพนี้หยาบ ใช้หาพื้นโต๊ะและความหนาฝ่ามือเท่านั้น ความหนานิ้วคิดจากขอบนิ้วหลายมุม)</p></div>
 <p class="meta" id="meta"></p>
 <div class="pick" style="margin-top:12px"><button class="btn ghost" id="copy" type="button">คัดลอกผลทั้งหมด</button><span id="copied" class="meta"></span></div>
 </div>
@@ -243,12 +244,16 @@ async function loadDataset(file) {
   const root = rgbName.slice(0, -'rgb.mp4'.length);
   const depthNames = [...zip.entries.keys()].filter(n => n.startsWith(root + 'depth/') && n.endsWith('.png')).sort();
   if (!depthNames.length) throw new Error('ใน zip ไม่มีโฟลเดอร์ depth');
-  const intr = {};
+  const intr = {}, look = {};
   let fallbackK = null;
   if (zip.entries.has(root + 'odometry.csv')) {
     const rows = (await zip.text(root + 'odometry.csv')).trim().split(/\r?\n/).map(r => r.split(',').map(s => s.trim()));
     const hd = rows[0].map(s => s.toLowerCase()), ix = k => hd.indexOf(k);
     if (ix('fx') >= 0) rows.slice(1).forEach((r, n) => { const fr = ix('frame') >= 0 ? parseInt(r[ix('frame')], 10) : n; intr[fr] = ['fx', 'fy', 'cx', 'cy'].map(k => parseFloat(r[ix(k)])); });
+    if (ix('qw') >= 0) rows.slice(1).forEach((r, n) => {            // camera viewing direction in the world, used to pick frames from many angles
+      const fr = ix('frame') >= 0 ? parseInt(r[ix('frame')], 10) : n, [x, y, z, w] = ['qx', 'qy', 'qz', 'qw'].map(k => parseFloat(r[ix(k)]));
+      if ([x, y, z, w].every(isFinite)) look[fr] = [-(2 * (x * z + y * w)), -(2 * (y * z - x * w)), -(1 - 2 * (x * x + y * y))];
+    });
   }
   if (zip.entries.has(root + 'camera_matrix.csv')) {
     const m = (await zip.text(root + 'camera_matrix.csv')).trim().split(/\r?\n/).map(r => r.split(',').map(Number));
@@ -258,7 +263,7 @@ async function loadDataset(file) {
   let debugLm = null;
   if (zip.entries.has(root + 'landmarks.json')) debugLm = JSON.parse(await zip.text(root + 'landmarks.json'));
   const frames = depthNames.map(n => parseInt(n.slice(n.lastIndexOf('/') + 1), 10));
-  return {zip, root, rgbName, frames, intr, fallbackK, debugLm};
+  return {zip, root, rgbName, frames, intr, look, fallbackK, debugLm};
 }
 
 function makeVideo(blob) {
@@ -338,6 +343,7 @@ function bendDeg(lm) {
 }
 
 // ------------------------------------------------------------------ per frame measurement
+const FH = {index: 8, middle: 8, ring: 7.5, little: 6.5, thumb: 9};   // height of each finger's centre line above the table (mm)
 function measureFrame(img, W, H, depth, conf, K, lm) {
   const dw = depth.w, dh = depth.h, sx = W / dw, sy = H / dh;
   const P3 = (i, j) => { const Z = depth.data[i * dw + j], u = (j + 0.5) * sx - 0.5, v = (i + 0.5) * sy - 0.5; return [(u - K[2]) / K[0] * Z, (v - K[3]) / K[1] * Z, Z]; };
@@ -434,17 +440,20 @@ function measureFrame(img, W, H, depth, conf, K, lm) {
   const palmPts = [cen];
   for (const p of palmPoly) for (const f of [0.2, 0.4, 0.6]) palmPts.push(lerp2(cen, p, f));
   const hp = hSample(palmPts, 75);
+  // LiDAR depth is far too coarse for fingers (they vanish into the table or pick up the palm), so finger heights
+  // are anatomical constants here and finger thickness comes later from the multi-angle fit
+  if (hp != null && (hp < 12 || hp > 50)) return {reject: 'มือไม่ได้วางราบบนโต๊ะ'};
+  const tipH = ['index', 'middle', 'ring', 'little'].map(f => hSample([0.65, 0.75, 0.85].map(t => lerp2(lm[FINGERS[f][0]], lm[FINGERS[f][3]], t)), 50)).filter(x => x != null);
+  if (tipH.length >= 3 && median(tipH) > 24) return {reject: 'มือไม่ได้วางราบบนโต๊ะ'};
   m.palm_thickness = hp;
-  const thick = {};
+  const thick = {}, raw = {};
   let midTip = null;
   for (const [f, id] of Object.entries(FINGERS)) {
     const [b0, j1, j2, tip] = id.map(i => lm[i]);
     const [sa, sb] = f === 'thumb' ? [j1, j2] : [b0, j1];
     const [ta, tb] = f === 'thumb' ? [null, null] : [j1, j2];
     const centre = []; for (let k = 0; k < 7; k++) centre.push(lerp2(sa, sb, 0.3 + 0.45 * k / 6));
-    const tf = hSample(centre, 80);
-    thick[f] = tf; m[f + '_thickness'] = tf;
-    const hm = tf ? tf / 2 : 7;
+    const hm = FH[f];
     for (const [tag, a, b, fr] of [['width', sa, sb, 0.55], ['width2', ta, tb, 0.5]]) {
       if (!a) continue;
       const q = lerp2(a, b, fr), ax = v2(a, b), perp = unit2([-ax[1], ax[0]]);
@@ -453,9 +462,9 @@ function measureFrame(img, W, H, depth, conf, K, lm) {
       const e1 = [q[0] + perp[0] * d1, q[1] + perp[1] * d1], e2 = [q[0] - perp[0] * d2, q[1] - perp[1] * d2];
       const w = dist3(to3d(e1, hm, K, pl), to3d(e2, hm, K, pl)) * obliqueCos(lerp2(e1, e2, 0.5), ax, hm, K, pl);
       m[f + '_' + tag] = w;
+      if (tag === 'width') raw[f] = {e1, e2, ax};
       if (tag === 'width') lines.push([e1, e2, SHORT[f] + ' ' + w.toFixed(1)]);
     }
-    if (tf && m[f + '_width']) m[f + '_circ'] = ramanujan(m[f + '_width'] / 2, tf / 2);
     const chain = (f === 'thumb' ? id.slice(1) : id).map(i => lm[i]);
     const P = chain.map(p => to3d(p, hm, K, pl));
     let L = 0; for (let k = 0; k < P.length - 1; k++) L += dist3(P[k], P[k + 1]);
@@ -468,7 +477,7 @@ function measureFrame(img, W, H, depth, conf, K, lm) {
     }
   }
   if (midTip) {
-    const A = to3d(lm[0], hp ? hp / 2 : 12, K, pl), Bp = to3d(midTip, thick.middle ? thick.middle / 2 : 7, K, pl);
+    const A = to3d(lm[0], 12, K, pl), Bp = to3d(midTip, FH.middle, K, pl);
     m.hand_length = dist3(A, Bp);
     lines.push([lm[0], midTip, 'Len ' + m.hand_length.toFixed(1)]);
   }
@@ -476,7 +485,7 @@ function measureFrame(img, W, H, depth, conf, K, lm) {
   const d1 = edge(lm[5], dv, fw * 1.5), d2 = edge(lm[17], [-dv[0], -dv[1]], fw * 1.5);
   if (d1 != null && d2 != null) {
     const u = unit2(dv), e1 = [lm[5][0] + u[0] * d1, lm[5][1] + u[1] * d1], e2 = [lm[17][0] - u[0] * d2, lm[17][1] - u[1] * d2];
-    const fins = ['index', 'middle', 'ring', 'little'].map(f => thick[f]).filter(Boolean), he = fins.length ? median(fins) / 2 : 7;
+    const he = 8;
     let w = dist3(to3d(e1, he, K, pl), to3d(e2, he, K, pl));
     for (const [e, f, b, t] of [[e1, 'index', 5, 6], [e2, 'little', 17, 18]]) {
       const ah = (m[f + '_width'] || 2 * he) / 2, cs = obliqueCos(e, v2(lm[b], lm[t]), he, K, pl);
@@ -485,7 +494,7 @@ function measureFrame(img, W, H, depth, conf, K, lm) {
     m.hand_width = w;
     lines.push([e1, e2, 'W ' + w.toFixed(1)]);
   } else m.hand_width = null;
-  return {m, lines, plane: pl, height, mask, roi: {X0, Y0, s, mw, mh}, dist: pl.d, tilt};
+  return {m, lines, raw, K, plane: pl, height, mask, roi: {X0, Y0, s, mw, mh}, dist: pl.d, tilt};
 }
 
 // ------------------------------------------------------------------ metrics, table, drawing
@@ -496,21 +505,68 @@ for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
   METRICS.push([f + '_length', 'ความยาว', f === 'thumb' ? 'จากข้อที่ใกล้ฝ่ามือถึงปลายนิ้ว' : 'ปุ่มข้อโคนนิ้วหลังมือถึงปลายนิ้ว นิ้วเหยียดตรง']);
   METRICS.push([f + '_width', 'ความกว้าง ท่อนโคน', 'เวอร์เนียกลางท่อนโคนนิ้ว ซ้าย–ขวา']);
   if (f !== 'thumb') METRICS.push([f + '_width2', 'ความกว้าง ท่อนกลาง', 'เวอร์เนียกลางท่อนกลางนิ้ว']);
-  METRICS.push([f + '_thickness', 'ความหนา ท่อนโคน', 'เวอร์เนียกลางท่อนโคน หลังนิ้ว–ท้องนิ้ว (ค่าประมาณจาก LiDAR)']);
+  METRICS.push([f + '_thickness', 'ความหนา ท่อนโคน', 'เวอร์เนียกลางท่อนโคน หลังนิ้ว–ท้องนิ้ว (คำนวณจากขอบนิ้วหลายมุม)']);
   METRICS.push([f + '_circ', 'เส้นรอบ ท่อนโคน', 'พันเชือกรอบท่อนโคนนิ้ว (คำนวณจากความกว้าง + ความหนา)']);
 }
 GROUPS.push(['ฝ่ามือ', METRICS.length]);
 METRICS.push(['palm_thickness', 'ความหนาฝ่ามือ', 'จากโต๊ะถึงหลังมือกลางฝ่ามือ (ค่าประมาณจาก LiDAR)']);
 const esc = t => String(t).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
+// A finger of half-width a and half-thickness b, seen at angle θ across its axis, shows a silhouette w with
+// (w/2)^2 = a^2 cos^2θ + b^2 sin^2θ. Frames from different angles give a least-squares fit for a^2 and b^2.
+function fitFinger(frames, f) {
+  const rows = frames.filter(fr => fr.raw && fr.raw[f]);
+  if (rows.length < 8) return null;
+  const solve2 = pts => {
+    let S11 = 0, S12 = 0, S22 = 0, T1 = 0, T2 = 0;
+    for (const p of pts) { S11 += p.c2 * p.c2; S12 += p.c2 * p.s2; S22 += p.s2 * p.s2; T1 += p.y * p.c2; T2 += p.y * p.s2; }
+    const det = S11 * S22 - S12 * S12;
+    return Math.abs(det) < 1e-9 ? null : [(T1 * S22 - T2 * S12) / det, (S11 * T2 - S12 * T1) / det];
+  };
+  let h = FH[f], ab = null, pts = [];
+  for (let it = 0; it < 3; it++) {
+    pts = rows.map(fr => {
+      const {e1, e2, ax} = fr.raw[f], A = to3d(e1, h, fr.K, fr.plane), B = to3d(e2, h, fr.K, fr.plane);
+      const c = obliqueCos(lerp2(e1, e2, 0.5), ax, h, fr.K, fr.plane), w = dist3(A, B);
+      return {y: (w * c / 2) ** 2, c2: c * c, s2: 1 - c * c};
+    });
+    const s2 = pts.map(p => p.s2).sort((x, y) => x - y);
+    if (s2[s2.length - 2] - s2[1] < 0.06) return {short: true, spread: Math.asin(Math.sqrt(Math.max(0, s2[s2.length - 2]))) * 180 / Math.PI};
+    ab = solve2(pts);
+    if (!ab) return null;
+    const res = pts.map(p => p.y - ab[0] * p.c2 - ab[1] * p.s2), mad = median(res.map(Math.abs)) + 1e-6;
+    pts = pts.filter((p, i) => Math.abs(res[i]) < 3 * 1.4826 * mad);
+    ab = solve2(pts) || ab;
+    if (ab[0] <= 0 || ab[1] <= 0) return null;
+    h = Math.sqrt(ab[1]);
+  }
+  const a = Math.sqrt(ab[0]), b = Math.sqrt(ab[1]);
+  if (b / a < 0.5 || b / a > 1.3) return null;
+  const half = k => { const sub = pts.filter((_, i) => i % 2 === k), x = sub.length >= 5 && solve2(sub); return x && x[0] > 0 && x[1] > 0 ? 2 * Math.sqrt(x[1]) : null; };
+  const all = [half(0), half(1), 2 * b].filter(Boolean);
+  return {thick: 2 * b, n: pts.length, lo: Math.min(...all), hi: Math.max(...all)};
+}
+
 function summarize(results) {
   const out = {};
   for (const [k] of METRICS) {
+    if (/^(index|middle|ring|little|thumb)_(thickness|circ)$/.test(k)) continue;
     const v = results.map(r => r.m[k]).filter(x => x != null && isFinite(x));
     if (!v.length) { out[k] = null; continue; }
     const md = median(v), mad = median(v.map(x => Math.abs(x - md))) + 1e-6;
     const kept = v.filter(x => Math.abs(x - md) <= 3 * 1.4826 * mad + 0.5);
     out[k] = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
+  }
+  out._short = 0;
+  const ram = (a, b) => ramanujan(a, b);
+  for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
+    out[f + '_thickness'] = out[f + '_circ'] = null;
+    if (f === 'thumb') continue;                       // the thumb lies on its side, its thickness is not seen this way
+    const fit = fitFinger(results, f), w = out[f + '_width'];
+    if (fit && fit.short) { out._short = Math.max(out._short, fit.spread); continue; }
+    if (!fit || !w) continue;
+    out[f + '_thickness'] = {median: fit.thick, p25: fit.lo, p75: fit.hi, n: fit.n};
+    out[f + '_circ'] = {median: ram(w.median / 2, fit.thick / 2), p25: ram(w.p25 / 2, fit.lo / 2), p75: ram(w.p75 / 2, fit.hi / 2), n: fit.n};
   }
   return out;
 }
@@ -519,6 +575,7 @@ function renderTable(sum) {
   METRICS.forEach(([k, label, how], i) => {
     while (g < GROUPS.length && GROUPS[g][1] === i) { html += `<tr class="grp"><td colspan="6">${esc(GROUPS[g][0])}</td></tr>`; g++; }
     const s = sum[k];
+    if (!s && /_(thickness|circ)$/.test(k) && k !== 'palm_thickness') how = k.startsWith('thumb') ? 'ยังวัดนิ้วโป้งแบบนี้ไม่ได้ เพราะนิ้วโป้งวางตะแคง' : 'ต้องอัดใหม่: ระหว่างอัดเลื่อนมือถือไปทางนิ้วโป้งแล้วไปทางนิ้วก้อย ให้เอียงราว 25°';
     html += `<tr data-v="${s ? s.median.toFixed(2) : ''}"><td class="lab"><b>${esc(label)}</b><div class="how">${esc(how)}</div></td>` +
       `<td class="v">${s ? s.median.toFixed(1) : '—'}</td><td class="v rng">${s ? s.p25.toFixed(1) + '–' + s.p75.toFixed(1) : ''}</td><td class="v n">${s ? s.n : 0}</td>` +
       `<td><input type="number" inputmode="decimal" step="0.1" placeholder="มม." aria-label="${esc(label)} ที่วัดเอง"></td><td class="v diff"></td></tr>`;
@@ -599,8 +656,8 @@ async function run(file) {
   const depthOf = async k => decodePNG(await ds.zip.bytes(ds.root + 'depth/' + String(k).padStart(6, '0') + '.png'));
   const confOf = async k => { const n = ds.root + 'confidence/' + String(k).padStart(6, '0') + '.png'; return ds.zip.entries.has(n) ? decodePNG(await ds.zip.bytes(n)) : null; };
 
-  // pass 1: track the hand in up to 60 frames, keep the sharpest with straight fingers
-  const step = Math.max(1, Math.floor(N / 60)), cands = [], rejects = {};
+  // pass 1: track the hand in up to 72 frames, keep the sharpest with straight fingers
+  const step = Math.max(1, Math.floor(N / 72)), cands = [], rejects = {};
   const bump = r => { rejects[r] = (rejects[r] || 0) + 1; };
   let checked = 0, rotChecked = !rot;
   for (let n = 0; n < N; n += step) {
@@ -628,7 +685,23 @@ async function run(file) {
     cands.push({q: sharp * det.score / (1 + bend / 10), n, k, lm, score: det.score});
   }
   cands.sort((a, b) => b.q - a.q);
-  const chosen = cands.slice(0, 12);
+  // spread the measured frames over the viewing angles: at most 3 per angle bin, sharpest first
+  const lk = cands.map(c => ds.look[c.k]).filter(Boolean);
+  let chosen = cands.slice(0, 12);
+  if (lk.length >= cands.length * 0.8) {
+    const mean = [0, 1, 2].map(i => lk.reduce((t, v) => t + v[i], 0)), ml = norm(mean), mu = mean.map(x => x / ml);
+    const ref = Math.abs(mu[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], e1 = cross(mu, ref), e1l = norm(e1), ex = e1.map(x => x / e1l), ey = cross(mu, ex);
+    const used = {}; chosen = [];
+    for (const c of cands) {
+      const v = ds.look[c.k]; if (!v) continue;
+      const t = Math.acos(Math.max(-1, Math.min(1, dot(v, mu) / norm(v)))) * 180 / Math.PI, az = Math.atan2(dot(v, ey), dot(v, ex));
+      const key = t < 4 ? 'c' : Math.min(6, Math.round(t / 6)) + ':' + Math.round((az + Math.PI) / (Math.PI / 4)) % 8;
+      if ((used[key] || 0) >= 3) continue;
+      used[key] = (used[key] || 0) + 1; chosen.push(c);
+      if (chosen.length >= 24) break;
+    }
+    for (const c of cands) { if (chosen.length >= 24) break; if (!chosen.includes(c)) chosen.push(c); }   // little camera motion: fill with the sharpest
+  }
   if (!chosen.length) throw new Error('ไม่เจอมือที่ใช้ได้ (' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') + ')');
 
   // pass 2: measure
@@ -652,9 +725,11 @@ async function run(file) {
   renderTable(sum);
   drawBest(results[0], W, H);
   const dist = median(results.map(r => r.dist));
-  $('meta').textContent = `ใช้ ${results.length} เฟรม จากที่ติดตาม ${checked} เฟรม · ระยะกล้องถึงโต๊ะ ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '');
+  $('meta').textContent = `ใช้ ${results.length} เฟรม จากที่ติดตาม ${checked} เฟรม · ระยะกล้องถึงโต๊ะ ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
+    (sum._short ? ` · มุมเอียงข้างนิ้วได้แค่ ~${sum._short.toFixed(0)}° จึงยังคำนวณความหนานิ้วไม่ได้` : '');
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
-  window.__result = {summary: sum, frames: results.length, checked, dist};
+  window.__result = {summary: sum, frames: results.length, checked, dist, rejects,
+    per: results.map(r => ({k: r.k, d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), L: r.m.hand_length && +r.m.hand_length.toFixed(1), M: r.m.middle_length && +r.m.middle_length.toFixed(1), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1), w: r.m.middle_width && +r.m.middle_width.toFixed(2)}))};
   $('out').style.display = 'block';
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
   URL.revokeObjectURL(video.src);
