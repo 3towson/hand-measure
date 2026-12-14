@@ -267,38 +267,50 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
 
   // palm-up: the distal wrist crease is a thin dark line across the wrist. Average the lightness across a strip
   // along the hand axis, remove the slow trend, and take the most distal clear valley near the wrist landmark.
+  // In dim light the tracker puts its wrist point up in the heel of the palm, 2-3 cm past the crease, so the
+  // search reaches 40 mm back toward the forearm; it stops early where the forearm leaves the image or the mask.
   function findCrease() {
     const ax = unit2(v2(lm[0], lm[9])), pr = [-ax[1], ax[0]];
     const hw = [];
     for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const v = hAt(lm[0][0] + dx * sx, lm[0][1] + dy * sy); if (v > 5) hw.push(v); }
     const hW = hw.length > 10 ? Math.min(60, Math.max(15, median(hw))) : 35;
     const mmpx = dist3(to3d(lm[0], hW, K, pl), to3d([lm[0][0] + ax[0] * 20, lm[0][1] + ax[1] * 20], hW, K, pl)) / 20;
-    const T0 = -24, T1 = 12, dt = 0.25, prof = [];
-    for (let t = T0; t <= T1 + 1e-9; t += dt) {
+    const T1 = 12, dt = 0.25, all = [];
+    for (let t = -40; t <= T1 + 1e-9; t += dt) {
       const c = [lm[0][0] + ax[0] * t / mmpx, lm[0][1] + ax[1] * t / mmpx];
       let sum = 0, n = 0;
       for (let q = -6; q <= 6; q += 0.5) {
         const X = c[0] + pr[0] * q / mmpx, Y = c[1] + pr[1] * q / mmpx;
-        if (inMask(X, Y) !== 1) continue;
+        if (X < 0 || Y < 0 || X >= W || Y >= H || inMask(X, Y) !== 1) continue;
         sum += labAt(X, Y)[0]; n++;
       }
-      prof.push(n >= 12 ? sum / n : NaN);
+      all.push(n >= 12 ? sum / n : NaN);
     }
-    if (prof.filter(isNaN).length > prof.length * 0.1) return null;
+    // keep the part that runs back from the fingers' side until the strip leaves the hand for 2 mm
+    let lo = all.length - 1, gap = 0;
+    for (let i = all.length - 1; i >= 0; i--) { if (isNaN(all[i])) { if (++gap >= 8) break; } else { gap = 0; lo = i; } }
+    const T0 = -40 + lo * dt, prof = all.slice(lo);
+    if (T0 > -16 || prof.filter(isNaN).length > prof.length * 0.1) return null;
     const fill = prof.map((v, i) => isNaN(v) ? prof.find(x => !isNaN(x)) : v);
     const box = (a, r) => a.map((_, i) => { let s = 0, n = 0; for (let k = Math.max(0, i - r); k <= Math.min(a.length - 1, i + r); k++) { s += a[k]; n++; } return s / n; });
     const trend = box(fill, 14), res = box(fill.map((v, i) => v - trend[i]), 2);
-    const noise = median(res.map(Math.abs)) * 1.4826 + 1e-6, cand = [];
+    const noise = median(res.map(Math.abs)) * 1.4826 + 1e-6, cand = [], weak = [];
     for (let i = 6; i < res.length - 6; i++) {
       let isMin = true; for (let k = 1; k <= 6; k++) if (res[i] > res[i - k] || res[i] > res[i + k]) { isMin = false; break; }
-      if (isMin && -res[i] > Math.max(1.0, 2.5 * noise)) cand.push({i, d: -res[i]});
+      if (!isMin) continue;
+      if (-res[i] > Math.max(1.0, 2.5 * noise)) cand.push({i, d: -res[i]});
+      else if (-res[i] > Math.max(0.6, 1.5 * noise)) weak.push({i, d: -res[i]});
     }
     if (!cand.length) return null;
     const dmax = Math.max(...cand.map(c => c.d)), pick = cand.filter(c => c.d >= 0.5 * dmax).reduce((a, b) => b.i > a.i ? b : a);
-    const off = T0 + pick.i * dt, pt = [lm[0][0] + ax[0] * off / mmpx, lm[0][1] + ax[1] * off / mmpx];
-    const hc = []; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const v = hAt(pt[0] + dx * sx, pt[1] + dy * sy); if (v > 5) hc.push(v); }
-    const hC = hc.length > 6 ? Math.min(60, Math.max(15, median(hc))) : hW;
-    return {pt, off, P: to3d(pt, hC, K, pl), e1: [pt[0] + pr[0] * 9 / mmpx, pt[1] + pr[1] * 9 / mmpx], e2: [pt[0] - pr[0] * 9 / mmpx, pt[1] - pr[1] * 9 / mmpx]};
+    const at = c => {                                          // image point and 3D point of a valley
+      const off = T0 + c.i * dt, pt = [lm[0][0] + ax[0] * off / mmpx, lm[0][1] + ax[1] * off / mmpx];
+      const hc = []; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const v = hAt(pt[0] + dx * sx, pt[1] + dy * sy); if (v > 5) hc.push(v); }
+      const hC = hc.length > 6 ? Math.min(60, Math.max(15, median(hc))) : hW;
+      return {off, pt, P: to3d(pt, hC, K, pl), rel: c.d / dmax};
+    };
+    const best = at(pick), pt = best.pt;
+    return {...best, cands: cand.concat(weak).map(at), e1: [pt[0] + pr[0] * 9 / mmpx, pt[1] + pr[1] * 9 / mmpx], e2: [pt[0] - pr[0] * 9 / mmpx, pt[1] - pr[1] * 9 / mmpx]};
   }
 
   const m = {}, lines = [];
@@ -352,10 +364,11 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
       const cr = findCrease();
       if (cr) {
         m._hl_crease = flat(cr.P, Bp); m._crease_off = cr.off; start = cr.pt;
+        m._crease_cands = cr.cands.map(c => ({L: flat(c.P, Bp), rel: c.rel, off: c.off}));
         lines.push([cr.e1, cr.e2, 'รอยพับ']);
       }
     }
-    lines.push([start, midTip, 'Len ' + (m._hl_crease || m.hand_length).toFixed(1)]);
+    if (!up || m._hl_crease) lines.push([start, midTip, 'Len ' + (m._hl_crease || m.hand_length).toFixed(1)]);
   }
   const dv = v2(lm[17], lm[5]);
   const d1 = edge(lm[5], dv, fw * 1.5), d2 = edge(lm[17], [-dv[0], -dv[1]], fw * 1.5);
@@ -424,7 +437,7 @@ function fitFinger(frames, f) {
 }
 
 const CIRC_K = 0.99;
-function summarize(results) {
+function summarize(results, up) {
   const out = {};
   for (const [k] of METRICS) {
     if (/^(index|middle|ring|little|thumb)_(thickness|circ)$/.test(k)) continue;
@@ -441,6 +454,11 @@ function summarize(results) {
     out.hand_length = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
     out._crease.used = true;
     out._crease.off = median(results.map(r => r.m._crease_off).filter(x => x != null));
+  } else if (up) {
+    // palm-up without the crease: the tracker's wrist point can sit 2-3 cm up in the palm, so a length from it
+    // looks fine but is too short. Keep it only for checking and show no hand length.
+    out._hl_vision = out.hand_length;
+    out.hand_length = null;
   }
   out._short = 0;
   out._mv = {};
@@ -467,7 +485,8 @@ function renderTable(sum) {
   METRICS.forEach(([k, label, how], i) => {
     while (g < GROUPS.length && GROUPS[g][1] === i) { html += `<tr class="grp"><td colspan="6">${esc(GROUPS[g][0])}</td></tr>`; g++; }
     const s = sum[k];
-    if (!s && /_(thickness|circ)$/.test(k) && k !== 'palm_thickness') how = k.startsWith('thumb') ? 'ยังวัดนิ้วโป้งไม่ได้ เพราะนิ้วโป้งวางตะแคง' : 'วัดความกว้างนิ้วนี้ไม่ได้ เลยประมาณไม่ได้';
+    if (!s && k === 'hand_length' && sum._hl_vision) how = 'หารอยพับข้อมือไม่เจอ จึงยังไม่แสดงค่า: สแกนใหม่ในที่สว่าง ให้เห็นข้อมือชัด';
+    if (!s && /_(thickness|circ)$/.test(k) && k !== 'palm_thickness') how =k.startsWith('thumb') ? 'ยังวัดนิ้วโป้งไม่ได้ เพราะนิ้วโป้งวางตะแคง' : 'วัดความกว้างนิ้วนี้ไม่ได้ เลยประมาณไม่ได้';
     html += `<tr data-v="${s ? s.median.toFixed(2) : ''}"><td class="lab"><b>${esc(label)}</b><div class="how">${esc(how)}</div></td>` +
       `<td class="v">${s ? s.median.toFixed(1) : '—'}</td><td class="v rng">${s ? s.p25.toFixed(1) + '–' + s.p75.toFixed(1) : ''}</td><td class="v n">${s ? s.n : 0}</td>` +
       `<td><input type="number" inputmode="decimal" step="0.1" placeholder="มม." aria-label="${esc(label)} ที่วัดเอง"></td><td class="v diff"></td></tr>`;
@@ -596,15 +615,15 @@ async function runScan(base) {
     await new Promise(res => setTimeout(res, 0));
   }
   if (!results.length) throw new Error('วัดไม่ได้ (' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') + ')');
-  const sum = summarize(results);
+  const sum = summarize(results, up);
   renderTable(sum);
   drawBest(results[0], W, H);
   const dist = median(results.map(r => r.dist));
   $('meta').textContent = `ใช้ ${results.length} เฟรม จาก ${N} เฟรมที่เก็บ · ระยะกล้องถึงโต๊ะ ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
-    (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม)` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงใช้จุดข้อมือจากตัวติดตามมือแทน`) : '');
+    (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม)` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '');
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
   window.__result = {summary: sum, frames: results.length, total: N, dist, rejects, up,
-    per: results.map(r => ({k: r.k, d: +r.dist.toFixed(1), L: r.m.hand_length && +r.m.hand_length.toFixed(1), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
+    per: results.map(r => ({k: r.k, d: +r.dist.toFixed(1), L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
   $('out').style.display = 'block';
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
   native({type: 'result', text: lastText, meta: $('meta').textContent});

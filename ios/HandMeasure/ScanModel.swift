@@ -175,21 +175,28 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             return CGPoint(x: n.x * vs.width, y: n.y * vs.height)
         }
         let margin: CGFloat = 0.01
-        let inside = hand.allSatisfy { $0.x > W * margin && $0.x < W * (1 - margin) && $0.y > H * margin && $0.y < H * (1 - margin) }
+        func inFrame(_ p: CGPoint) -> Bool { p.x > W * margin && p.x < W * (1 - margin) && p.y > H * margin && p.y < H * (1 - margin) }
+        let inside = hand.allSatisfy(inFrame)
+        // The wrist crease can be 2-3 cm past the tracker's wrist point (further in dim light), so that stretch of
+        // the wrist has to be in view as well: about 45% of the wrist-to-knuckle distance beyond the wrist point.
+        let wristPt = hand[0], knuckle = hand[9]
+        let wristInView = inFrame(CGPoint(x: wristPt.x + (wristPt.x - knuckle.x) * 0.45, y: wristPt.y + (wristPt.y - knuckle.y) * 0.45))
         let straight = ScanModel.bendDegrees(hand) <= 30
         let guide = guidance(frame: frame, hand: hand, W: W, H: H)
         tilt = guide?.tilt ?? 0
         zone = guide?.zone
-        handReady = inside && straight
+        handReady = inside && wristInView && straight
 
         if !scanning {
             if !inside { message = "ให้เห็นทั้งมือและข้อมือในจอ" }
+            else if !wristInView { message = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ" }
             else if !straight { message = "เหยียดนิ้วให้ตรง แนบโต๊ะ" }
             else if guide == nil { message = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ" }
             else { message = "พร้อมแล้ว กด เริ่มสแกน" }
             return
         }
         guard inside else { message = "ให้เห็นทั้งมือและข้อมือในจอ"; return }
+        guard wristInView else { message = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ"; return }
         guard straight else { message = "เหยียดนิ้วให้ตรง และให้มือนิ่ง"; return }
         guard case .normal = frame.camera.trackingState else { message = "ขยับมือถือช้าลง"; return }
         guard let g = guide else { message = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ"; return }
