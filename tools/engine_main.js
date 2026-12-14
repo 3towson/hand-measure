@@ -1,0 +1,90 @@
+// ------------------------------------------------------------------ main flow (data captured by the iPhone app)
+let lastText = '';
+const native = m => { try { window.webkit.messageHandlers.hm.postMessage(m); } catch (e) {} };
+async function runScan(base) {
+  base = base || './scan/';
+  $('out').style.display = 'none';
+  say('กำลังอ่านข้อมูลสแกน…', 0.02);
+  const man = await (await fetch(base + 'manifest.json')).json();
+  const up = man.palmUp !== false, W = man.image.w, H = man.image.h, dw = man.depth.w, dh = man.depth.h;
+  const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
+  const g = canvas.getContext('2d', {willReadFrequently: true});
+  const grab = async fr => { const bmp = await createImageBitmap(await (await fetch(base + fr.jpg)).blob()); g.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close(); };
+  const bin = async name => (await fetch(base + name)).arrayBuffer();
+  const N = man.frames.length, cands = [], rejects = {};
+  const bump = r => { rejects[r] = (rejects[r] || 0) + 1; };
+  if (!N) throw new Error('ไม่มีเฟรมในการสแกน');
+  // pass 1: sharpness of every captured frame
+  for (let n = 0; n < N; n++) {
+    const fr = man.frames[n], lm = fr.lm;
+    say(`ตรวจเฟรม ${n + 1}/${N}`, 0.05 + 0.4 * n / N);
+    await grab(fr);
+    const mg = 0.01 * W;
+    if (lm.some(p => p[0] < mg || p[0] > W - mg || p[1] < mg || p[1] > H - mg)) { bump('มือออกนอกภาพ'); continue; }
+    const bend = bendDeg(lm);
+    if (bend > 30) { bump('นิ้วงอ'); continue; }
+    let x0 = Math.max(0, Math.min(...lm.map(p => p[0])) | 0), y0 = Math.max(0, Math.min(...lm.map(p => p[1])) | 0);
+    const ww = Math.max(4, Math.min(W, Math.max(...lm.map(p => p[0])) | 0) - x0), hh = Math.max(4, Math.min(H, Math.max(...lm.map(p => p[1])) | 0) - y0);
+    const d = g.getImageData(x0, y0, ww, hh).data;
+    let sum = 0, sum2 = 0, cnt = 0;
+    for (let y = 2; y < hh - 2; y += 2) for (let x = 2; x < ww - 2; x += 2) { const o = (y * ww + x) * 4, L = v => d[v] + d[v + 1] + d[v + 2]; const lap = 4 * L(o) - L(o - 8) - L(o + 8) - L(o - ww * 8) - L(o + ww * 8); sum += lap; sum2 += lap * lap; cnt++; }
+    const sharp = cnt ? sum2 / cnt - (sum / cnt) ** 2 : 0;
+    cands.push({q: sharp / (1 + bend / 10), n, fr, lm, look: fr.look});
+  }
+  cands.sort((a, b) => b.q - a.q);
+  // spread the measured frames over the viewing angles: at most 3 per angle bin, sharpest first
+  let chosen = cands.slice(0, 24);
+  const lk = cands.map(c => c.look).filter(Boolean);
+  if (lk.length >= cands.length * 0.8 && lk.length) {
+    const mean = [0, 1, 2].map(i => lk.reduce((t, v) => t + v[i], 0)), ml = norm(mean), mu = mean.map(x => x / ml);
+    const ref = Math.abs(mu[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], e1 = cross(mu, ref), e1l = norm(e1), ex = e1.map(x => x / e1l), ey = cross(mu, ex);
+    const used = {}; chosen = [];
+    for (const c of cands) {
+      const v = c.look; if (!v) continue;
+      const t = Math.acos(Math.max(-1, Math.min(1, dot(v, mu) / norm(v)))) * 180 / Math.PI, az = Math.atan2(dot(v, ey), dot(v, ex));
+      const key = t < 4 ? 'c' : Math.min(6, Math.round(t / 6)) + ':' + Math.round((az + Math.PI) / (Math.PI / 4)) % 8;
+      if ((used[key] || 0) >= 3) continue;
+      used[key] = (used[key] || 0) + 1; chosen.push(c);
+      if (chosen.length >= 24) break;
+    }
+    for (const c of cands) { if (chosen.length >= 24) break; if (!chosen.includes(c)) chosen.push(c); }
+  }
+  if (!chosen.length) throw new Error('ไม่มีเฟรมที่ใช้ได้ (' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') + ')');
+  // pass 2: measure
+  const results = [];
+  for (let c = 0; c < chosen.length; c++) {
+    const ch = chosen[c], fr = ch.fr;
+    say(`วัดเฟรม ${c + 1}/${chosen.length}`, 0.47 + 0.5 * c / chosen.length);
+    await grab(fr);
+    const dm = new Float32Array(await bin(fr.depth)), data = new Float32Array(dm.length);
+    for (let i = 0; i < dm.length; i++) data[i] = dm[i] * 1000;                 // metres -> mm
+    const depth = {w: dw, h: dh, data};
+    const conf = fr.conf ? {w: dw, h: dh, data: new Uint8Array(await bin(fr.conf))} : null;
+    const img = g.getImageData(0, 0, W, H).data;
+    const r = measureFrame(img, W, H, depth, conf, fr.K, ch.lm, up);
+    if (r.reject) { bump(r.reject); continue; }
+    r.lm = ch.lm; r.k = ch.n; r.depthW = dw; r.depthH = dh;
+    if (!results.length) { const keepCv = document.createElement('canvas'); keepCv.width = W; keepCv.height = H; keepCv.getContext('2d').drawImage(canvas, 0, 0); r.canvas = keepCv; }
+    results.push(r);
+    await new Promise(res => setTimeout(res, 0));
+  }
+  if (!results.length) throw new Error('วัดไม่ได้ (' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') + ')');
+  const sum = summarize(results, up);
+  renderTable(sum);
+  drawBest(results[0], W, H);
+  const dist = median(results.map(r => r.dist));
+  $('meta').textContent = `ใช้ ${results.length} เฟรม จาก ${N} เฟรมที่เก็บ · ระยะกล้องถึงโต๊ะ ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
+    (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม)` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '');
+  lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
+  window.__result = {summary: sum, frames: results.length, total: N, dist, rejects, up,
+    per: results.map(r => ({k: r.k, d: +r.dist.toFixed(1), L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
+  $('out').style.display = 'block';
+  say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
+  native({type: 'result', text: lastText, meta: $('meta').textContent});
+}
+window.runScan = base => runScan(base).catch(err => { say('ผิดพลาด: ' + (err && err.message ? err.message : err), 0); window.__error = String(err && err.stack || err); native({type: 'error', text: String(err && err.message || err)}); });
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(lastText); $('copied').textContent = 'คัดลอกแล้ว'; }
+  catch (e) { native({type: 'copy', text: lastText}); $('copied').textContent = 'คัดลอกแล้ว'; }
+});
+if (!window.webkit || !window.webkit.messageHandlers) { const q = new URLSearchParams(location.search).get('scan'); if (q) window.runScan(q); }
