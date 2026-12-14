@@ -77,6 +77,7 @@ def main(paths):
 
 
 if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8')     # the page's note is Thai; Windows pipes default to cp1252
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
     main(sys.argv[1:])
