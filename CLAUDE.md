@@ -16,12 +16,14 @@ Setup and day-to-day steps for the owner: `docs/SETUP-notebook-TH.md`.
 | `tools/stray_to_app.py`, `tools/scan_diag.py` | Convert a Stray Scanner folder to the app format (needs mediapipe 0.10.21, Python ≤ 3.12, ffmpeg); per-frame plane/height diagnosis. |
 | `ios/` | SwiftUI + ARKit (sceneDepth) + Vision hand pose. `ScanModel.swift`: live guidance (5 zones with minimum tilts, lifted-hand check, wrist-in-view check), frame capture. `ScanStore.swift`: saving and zipping scans. `ResultView.swift`: WKWebView loading engine.html via `hm://local/`. `project.yml` is XcodeGen. |
 | `.github/workflows/ios.yml` | Builds an unsigned `HandMeasure.ipa` on macos-15 when `ios/**` changes; artifact `HandMeasure-ipa`. |
-| `scans/` | The owner's scans (git-ignored). |
+| `scans/` | The owner's scans and tape values (`scans/tape.txt`: date, result key, mm). Git-ignored. |
 
 `main` serves the web page on GitHub Pages and still has an older `index.html`. Ask the owner before merging into `main`.
 
 ## Working loop
 
+0. `git pull` first. The owner switches between a desktop PC and a notebook; GitHub is the only link between them.
+   Not synced: `scans/` (with `tape.txt`), `ipa/`, Claude memory and chat history. Write what both machines need here.
 1. Change `index.html` (measuring) and/or `ios/HandMeasure/*.swift` (app).
 2. `python tools/make_engine.py`, then `python tools/test_engine.py scans/<scan>` on every scan in `scans/`;
    compare with the previous numbers before and after the change.
@@ -46,7 +48,7 @@ Setup and day-to-day steps for the owner: `docs/SETUP-notebook-TH.md`.
 - Open issues:
   1. Hand length vs tape (fingertip to the first, palm-side crease) is checked on one palm-up scan only: ~1.3 mm short,
      about the error of reading the tape by eye; most frames locked onto the first crease. Check 2–3 more scans.
-     The owner has the tape value; never write it here (public repo).
+     Tape values are in `scans/tape.txt`; never copy them into tracked files (public repo).
   2. The wrist has several creases ~1 cm apart; different frames lock onto different ones (scan spread up to ~13 mm).
      Plan: gather crease candidates over all frames and keep the one nearest the palm that repeats.
   3. Finger lengths vary 3–6 mm between scans (index/middle/ring), more for little finger and thumb.
