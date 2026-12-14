@@ -43,9 +43,11 @@ winget install --id Python.Python.3.12 -e
 
 ```powershell
 git config --global user.name "ชื่อของคุณ"
-git config --global user.email "อีเมลที่ใช้กับ GitHub"
+git config --global user.email "อีเมล noreply ของ GitHub"
 gh auth login
 ```
+
+**อีเมลต้องเป็นแบบ noreply:** repo นี้เป็นสาธารณะ อีเมลที่ตั้งตรงนี้จะติดไปกับทุก commit และใครก็เห็นได้ หาอีเมลนี้ได้ที่ github.com → Settings → Emails → ติ๊ก **Keep my email addresses private** แล้วคัดลอกอีเมลแบบ `ตัวเลข+3towson@users.noreply.github.com` ที่หน้านั้นแสดง ติ๊ก **Block command line pushes that expose my email** ด้วย GitHub จะได้ปฏิเสธ push ที่ใช้อีเมลจริง
 
 `gh auth login` ให้เลือก **GitHub.com → HTTPS → Yes (Authenticate Git) → Login with a web browser** แล้วกดยืนยันในเบราว์เซอร์เอง
 
@@ -62,7 +64,13 @@ py -m pip install playwright
 py -m playwright install chromium
 ```
 
-โฟลเดอร์งานคือ `Documents\hand-measure` ทุกคำสั่งหลังจากนี้ให้รันในโฟลเดอร์นี้
+โฟลเดอร์งานคือ `%USERPROFILE%\Documents\hand-measure` ทุกคำสั่งหลังจากนี้ให้รันในโฟลเดอร์นี้
+
+**ระวัง: โน้ตบุ๊กเครื่องนี้มีโฟลเดอร์ Documents สองที่** เพราะเปิด OneDrive ไว้
+- Documents ที่เห็นใน File Explorer คือ `OneDrive\Documents` ซึ่ง sync ขึ้นคลาวด์
+- คู่มือนี้ใช้ `%USERPROFILE%\Documents` (ใน PowerShell คือ `$HOME\Documents`) ซึ่งอยู่**นอก** OneDrive ตั้งใจเก็บไว้ที่นี่ เพราะไฟล์สแกนเป็นรูปมือจริง ไม่ควรขึ้นคลาวด์ และ OneDrive มักทำให้ git มีปัญหา
+
+เวลาต้องเปิดโฟลเดอร์นี้ใน File Explorer หรือในหน้าต่างเลือกไฟล์ (เช่นใน Sideloadly) ให้พิมพ์ `%USERPROFILE%\Documents` ในช่อง address ด้านบนแล้วกด Enter หรือพิมพ์ `explorer .` ใน PowerShell ที่อยู่ในโฟลเดอร์งาน **อย่ากดเข้า Documents จากแถบด้านซ้าย** เพราะจะไปเจอโฟลเดอร์ของ OneDrive
 
 | ไฟล์/โฟลเดอร์ | คืออะไร |
 |---|---|
@@ -70,6 +78,7 @@ py -m playwright install chromium
 | `ios/` | โค้ดแอป iPhone (Swift) |
 | `tools/` | สคริปต์สร้างและทดสอบสูตรคำนวณ |
 | `scans/` | ไฟล์สแกนของคุณ **ไม่ถูกส่งขึ้น GitHub** เพราะเป็นรูปมือจริงและ repo เป็นสาธารณะ |
+| `ipa/` | ไฟล์แอปที่ดาวน์โหลดในข้อ 3 **ไม่ถูกส่งขึ้น GitHub** |
 | `CLAUDE.md` | บันทึกสำหรับ Claude Code: โครงสร้าง วิธีทำงาน สถานะล่าสุด |
 
 ---
@@ -79,20 +88,25 @@ py -m playwright install chromium
 GitHub จะสร้างไฟล์แอปให้ภายในราว 1 นาทีทุกครั้งที่มีการแก้โค้ดในโฟลเดอร์ `ios/`
 
 ```powershell
-gh run list -w "Build iOS app" -L 3
+gh run list -w "Build iOS app" -b ios-app -L 3
 ```
 
-ดูว่าบรรทัดบนสุดเป็น `completed success` แล้วดาวน์โหลด:
+ดูบรรทัดบนสุด:
+- `completed success` ดาวน์โหลดได้เลย
+- `in_progress` หรือ `queued` รอให้เสร็จก่อน
+- `completed failure` แปลว่าสร้างไม่ผ่าน ดูวิธีหาข้อผิดพลาดท้ายข้อ 7 ถ้าดาวน์โหลดตอนนี้จะได้เวอร์ชันก่อนหน้า ไม่ใช่โค้ดล่าสุด
+
+ดาวน์โหลดจากรันล่าสุดที่สร้างผ่าน:
 
 ```powershell
-$id = gh run list -w "Build iOS app" -b ios-app -L 1 --json databaseId -q ".[0].databaseId"
+$id = gh run list -w "Build iOS app" -b ios-app -s success -L 1 --json databaseId -q ".[0].databaseId"
 Remove-Item -Recurse -Force ipa -ErrorAction SilentlyContinue
 gh run download $id -n HandMeasure-ipa -D ipa
 ```
 
-จะได้ไฟล์ `Documents\hand-measure\ipa\HandMeasure.ipa`
+จะได้ไฟล์ `%USERPROFILE%\Documents\hand-measure\ipa\HandMeasure.ipa` โฟลเดอร์ `ipa` ไม่ถูกส่งขึ้น GitHub เพราะ `.gitignore` กันไว้แล้ว อย่าลบบรรทัดนั้น
 
-(อีกทาง: github.com/3towson/hand-measure → Actions → Build iOS app อันล่าสุด → Artifacts → HandMeasure-ipa แล้วแตก zip)
+(อีกทาง: github.com/3towson/hand-measure → Actions → Build iOS app อันล่าสุดที่มีเครื่องหมายถูกสีเขียว → Artifacts → HandMeasure-ipa แล้วแตก zip ไว้ที่ `%USERPROFILE%\Documents\hand-measure\ipa`)
 
 ---
 
@@ -101,7 +115,7 @@ gh run download $id -n HandMeasure-ipa -D ipa
 1. ต่อ iPhone กับโน้ตบุ๊กด้วยสาย แล้วปลดล็อกจอ ถ้าขึ้น "เชื่อถือคอมพิวเตอร์นี้ไหม" กด **เชื่อถือ** แล้วใส่รหัสเครื่อง
 2. เปิด iTunes ครั้งแรก รอจนเห็นรูป iPhone ด้านบน เพื่อเช็กว่าโน้ตบุ๊กเห็นเครื่องแล้ว จากนั้นปิด iTunes ได้
 3. เปิด **Sideloadly** → ช่อง iDevice ต้องขึ้นชื่อ iPhone
-4. กดรูป **IPA** แล้วเลือก `Documents\hand-measure\ipa\HandMeasure.ipa`
+4. กดรูป **IPA** พิมพ์ `%USERPROFILE%\Documents\hand-measure\ipa` ในช่อง address ด้านบนของหน้าต่างเลือกไฟล์ กด Enter แล้วเลือก `HandMeasure.ipa`
 5. ช่อง **Apple ID** ใส่อีเมล Apple ID แล้วกด **Start**
 6. ใส่รหัสผ่าน Apple ID เอง ถ้ามีรหัส 6 หลักเด้งที่ iPhone ให้ใส่ตามนั้น
 7. รอจนขึ้น **Done** (กดปุ่ม ⇅ มุมขวาล่างของ Sideloadly เพื่อดูขั้นตอน)
@@ -131,7 +145,7 @@ gh run download $id -n HandMeasure-ipa -D ipa
 1. ในหน้าผลของแอป กดปุ่มแชร์มุมขวาบน จะได้ไฟล์ `scan-วันที่.zip`
    (สแกนเก่าดูได้ในแอป Files → On My iPhone → วัดมือ → Scans)
 2. ส่งไฟล์ zip มาที่โน้ตบุ๊กด้วยช่องทางที่สะดวก เช่น LINE Keep, อีเมลถึงตัวเอง, Google Drive หรือ OneDrive
-3. บนโน้ตบุ๊ก วาง zip ไว้ใน `Documents\hand-measure\scans\` แล้วคลิกขวา → **Extract All**
+3. บนโน้ตบุ๊ก วาง zip ไว้ใน `%USERPROFILE%\Documents\hand-measure\scans\` แล้วคลิกขวา → **Extract All**
 4. ทดสอบสูตรคำนวณกับสแกนนั้น:
 
 ```powershell
@@ -152,6 +166,12 @@ py tools\test_engine.py scans\scan-2026-12-15_02-44-10
 
 ```powershell
 git add -A
+git status
+```
+
+เช็กรายชื่อไฟล์ที่ `git status` แสดง ต้องไม่มีไฟล์ใน `scans\` และไม่มีไฟล์ `.ipa` ถ้ามี ให้เอาออกด้วย `git restore --staged <ชื่อไฟล์>` ก่อน แล้วค่อย:
+
+```powershell
 git commit -m "อธิบายสั้น ๆ ว่าแก้อะไร"
 git push
 ```
@@ -177,7 +197,7 @@ cd $HOME\Documents\hand-measure
 claude
 ```
 
-ครั้งแรกจะให้ล็อกอินด้วยบัญชี Claude (ทำเองในเบราว์เซอร์) หรือใช้แท็บ **Code** ในแอป Claude บนเดสก์ท็อปแล้วเลือกโฟลเดอร์นี้ก็ได้
+ครั้งแรกจะให้ล็อกอินด้วยบัญชี Claude (ทำเองในเบราว์เซอร์) หรือใช้แท็บ **Code** ในแอป Claude บนเดสก์ท็อปแล้วเลือกโฟลเดอร์ `%USERPROFILE%\Documents\hand-measure` ก็ได้
 
 - **Claude Code ทำได้:** อ่าน `CLAUDE.md` เองทุกครั้งที่เริ่ม แก้โค้ด รันสคริปต์ทดสอบ ส่งโค้ดขึ้น GitHub ดูผลการสร้างแอป และดาวน์โหลดไฟล์ .ipa
 - **คุณต้องทำเอง:** สแกนมือ ส่งไฟล์สแกนเข้า `scans\` กด Start ใน Sideloadly และใส่รหัส Apple ID / GitHub
@@ -198,5 +218,7 @@ claude
 | เปิดแอปแล้วขึ้น "นักพัฒนาที่ไม่ได้รับความเชื่อถือ" | ทำตามข้อ 4 ส่วน "บน iPhone" |
 | แอปเปิดไม่ขึ้นหลังผ่านไป 7 วัน | ติดตั้งใหม่ตามข้อ 4 |
 | `claude`, `gh` หรือ `py` ไม่รู้จัก | ปิดแล้วเปิด PowerShell ใหม่ ถ้ายังไม่ได้ให้รีสตาร์ตโน้ตบุ๊ก |
-| `gh run download` ไม่เจอไฟล์ | รันล่าสุดยังไม่เสร็จหรือไม่ผ่าน ดูด้วย `gh run list -w "Build iOS app" -L 3` |
+| `gh run download` ไม่เจอไฟล์ | ยังไม่มีรันที่สร้างผ่านเลย หรือรันคำสั่งนอกโฟลเดอร์ `hand-measure` ดูด้วย `gh run list -w "Build iOS app" -b ios-app -L 3` |
+| ลงแอปใหม่แล้วแต่ไม่มีสิ่งที่เพิ่งแก้ | รันล่าสุดยังไม่เสร็จหรือสร้างไม่ผ่าน ข้อ 3 จึงโหลดเวอร์ชันก่อนหน้ามา ให้รอจนเสร็จหรือแก้จนสร้างผ่าน แล้วทำข้อ 3 ใหม่ |
 | ทดสอบแล้วขึ้น `no manifest.json` | ชี้ไปที่โฟลเดอร์ที่แตก zip แล้ว ไม่ใช่ไฟล์ .zip |
+| หาโฟลเดอร์ `hand-measure` ใน File Explorer ไม่เจอ | กำลังดูใน Documents ของ OneDrive ให้พิมพ์ `%USERPROFILE%\Documents` ในช่อง address แล้วกด Enter (ดูข้อ 2) |
