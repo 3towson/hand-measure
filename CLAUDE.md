@@ -44,7 +44,9 @@ Setup and day-to-day steps for the owner: `docs/SETUP-notebook-TH.md`.
 - Wrist crease: search runs 40 mm back from the tracker's wrist point (it drifts 2–3 cm into the palm in dim light).
   Palm-up scans without enough crease frames show no hand length instead of a too-short one.
 - Open issues:
-  1. Hand length is not yet checked against a tape measurement (ask the owner for it).
+  1. Hand length vs tape (fingertip to the first, palm-side crease) is checked on one palm-up scan only: ~1.3 mm short,
+     about the error of reading the tape by eye; most frames locked onto the first crease. Check 2–3 more scans.
+     The owner has the tape value; never write it here (public repo).
   2. The wrist has several creases ~1 cm apart; different frames lock onto different ones (scan spread up to ~13 mm).
      Plan: gather crease candidates over all frames and keep the one nearest the palm that repeats.
   3. Finger lengths vary 3–6 mm between scans (index/middle/ring), more for little finger and thumb.
