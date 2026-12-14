@@ -3,6 +3,8 @@
 Measures a right hand (hand length/width, each finger's length, width, thickness, circumference) with an iPhone Pro's
 camera + LiDAR. Part of a student project; the owner is a Thai university student. **Reply in Thai, in plain words.**
 Setup and day-to-day steps for the owner: `docs/SETUP-notebook-TH.md`.
+Goal: the user's 3D hand holding 3D models of 4 mice in palm, claw and fingertip grips, with a fit score.
+Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is done.
 
 ## Layout (branch `ios-app` is the working branch)
 
