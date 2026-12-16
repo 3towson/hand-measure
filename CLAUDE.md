@@ -6,7 +6,7 @@ Setup and day-to-day steps for the owner: `docs/SETUP-notebook-TH.md`.
 Goal: the user's 3D hand holding 3D models of 4 mice in palm, claw and fingertip grips, with a fit score.
 Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is done.
 
-## Layout (branch `ios-app` is the working branch)
+## Layout (branch `main` is the working branch)
 
 | Path | What |
 |---|---|
@@ -26,7 +26,9 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 
 Platforms are folders on one branch, not separate branches: one measuring code for all, one iOS app (LiDAR when the
 device has it, the mat otherwise), Android later in `android/`. Branches are only for short experiments.
-`main` serves the web page on GitHub Pages and still has an older `index.html`. Ask the owner before merging into `main`.
+`main` is the only working branch, for every platform. It also serves `index.html` on GitHub Pages, so every push to
+`main` changes the live web page. `ios-app` was the working branch until 2026-12-16: never push to it again; it is
+deleted once both machines have switched to `main` (`git fetch origin`, `git switch main`, `git pull`).
 
 ## Working loop
 
@@ -35,7 +37,7 @@ device has it, the mat otherwise), Android later in `android/`. Branches are onl
 1. Change `web/measure.js` (measuring) and/or `ios/HandMeasure/*.swift` (app).
 2. `python tools/make_engine.py`, then `python tools/test_engine.py scans/<scan>` on every scan in `scans/`;
    compare with the previous numbers before and after the change.
-3. Commit and push to `ios-app`. There is no Mac: Swift compiles only in GitHub Actions
+3. Commit and push to `main`. There is no Mac: Swift compiles only in GitHub Actions
    (`gh run list -L 3`, `gh run view <id> --log-failed`).
 4. Download the IPA: `gh run download <run-id> -n HandMeasure-ipa -D ipa` (then `ipa/HandMeasure.ipa`).
 5. The owner installs it with Sideloadly and scans. You cannot do these two steps.

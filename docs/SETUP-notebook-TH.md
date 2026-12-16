@@ -7,7 +7,7 @@
 
 | ที่ | ทำอะไร |
 |---|---|
-| GitHub `3towson/hand-measure` branch `ios-app` | เก็บโค้ดทั้งหมด และสร้างไฟล์แอป (`HandMeasure.ipa`) ให้อัตโนมัติ เพราะต้องใช้ Mac ซึ่งเราไม่มี |
+| GitHub `3towson/hand-measure` branch `main` | เก็บโค้ดทั้งหมด และสร้างไฟล์แอป (`HandMeasure.ipa`) ให้อัตโนมัติ เพราะต้องใช้ Mac ซึ่งเราไม่มี |
 | โน้ตบุ๊ก | แก้โค้ด ทดสอบสูตรคำนวณกับไฟล์สแกน และติดตั้งแอปลง iPhone ด้วย Sideloadly |
 | iPhone 13 Pro | สแกนมือด้วยแอป "วัดมือ" แล้วส่งไฟล์สแกนมาที่โน้ตบุ๊ก |
 
@@ -59,12 +59,21 @@ gh auth login
 cd $HOME\Documents
 git clone https://github.com/3towson/hand-measure.git
 cd hand-measure
-git switch ios-app
 py -m pip install playwright
 py -m playwright install chromium
 ```
 
 โฟลเดอร์งานคือ `%USERPROFILE%\Documents\hand-measure` ทุกคำสั่งหลังจากนี้ให้รันในโฟลเดอร์นี้
+
+**ถ้าเคย clone ไว้ก่อน 2026-12-16 และยังอยู่ที่ branch `ios-app`:** branch หลักย้ายไปเป็น `main` แล้ว ถ้ามีงานที่ยังไม่ได้ push ให้ commit และ push ก่อน แล้วรัน
+
+```powershell
+git fetch origin
+git switch main
+git pull
+```
+
+ดูว่าอยู่ branch ไหนด้วย `git branch --show-current` ต้องขึ้น `main`
 
 **ระวัง: โน้ตบุ๊กเครื่องนี้มีโฟลเดอร์ Documents สองที่** เพราะเปิด OneDrive ไว้
 - Documents ที่เห็นใน File Explorer คือ `OneDrive\Documents` ซึ่ง sync ขึ้นคลาวด์
@@ -89,7 +98,7 @@ py -m playwright install chromium
 GitHub จะสร้างไฟล์แอปให้ภายในราว 1 นาทีทุกครั้งที่มีการแก้โค้ดในโฟลเดอร์ `ios/`
 
 ```powershell
-gh run list -w "Build iOS app" -b ios-app -L 3
+gh run list -w "Build iOS app" -b main -L 3
 ```
 
 ดูบรรทัดบนสุด:
@@ -100,7 +109,7 @@ gh run list -w "Build iOS app" -b ios-app -L 3
 ดาวน์โหลดจากรันล่าสุดที่สร้างผ่าน:
 
 ```powershell
-$id = gh run list -w "Build iOS app" -b ios-app -s success -L 1 --json databaseId -q ".[0].databaseId"
+$id = gh run list -w "Build iOS app" -b main -s success -L 1 --json databaseId -q ".[0].databaseId"
 Remove-Item -Recurse -Force ipa -ErrorAction SilentlyContinue
 gh run download $id -n HandMeasure-ipa -D ipa
 ```
@@ -219,7 +228,7 @@ claude
 | เปิดแอปแล้วขึ้น "นักพัฒนาที่ไม่ได้รับความเชื่อถือ" | ทำตามข้อ 4 ส่วน "บน iPhone" |
 | แอปเปิดไม่ขึ้นหลังผ่านไป 7 วัน | ติดตั้งใหม่ตามข้อ 4 |
 | `claude`, `gh` หรือ `py` ไม่รู้จัก | ปิดแล้วเปิด PowerShell ใหม่ ถ้ายังไม่ได้ให้รีสตาร์ตโน้ตบุ๊ก |
-| `gh run download` ไม่เจอไฟล์ | ยังไม่มีรันที่สร้างผ่านเลย หรือรันคำสั่งนอกโฟลเดอร์ `hand-measure` ดูด้วย `gh run list -w "Build iOS app" -b ios-app -L 3` |
+| `gh run download` ไม่เจอไฟล์ | ยังไม่มีรันที่สร้างผ่านเลย หรือรันคำสั่งนอกโฟลเดอร์ `hand-measure` ดูด้วย `gh run list -w "Build iOS app" -b main -L 3` |
 | ลงแอปใหม่แล้วแต่ไม่มีสิ่งที่เพิ่งแก้ | รันล่าสุดยังไม่เสร็จหรือสร้างไม่ผ่าน ข้อ 3 จึงโหลดเวอร์ชันก่อนหน้ามา ให้รอจนเสร็จหรือแก้จนสร้างผ่าน แล้วทำข้อ 3 ใหม่ |
 | ทดสอบแล้วขึ้น `no manifest.json` | ชี้ไปที่โฟลเดอร์ที่แตก zip แล้ว ไม่ใช่ไฟล์ .zip |
 | หาโฟลเดอร์ `hand-measure` ใน File Explorer ไม่เจอ | กำลังดูใน Documents ของ OneDrive ให้พิมพ์ `%USERPROFILE%\Documents` ในช่อง address แล้วกด Enter (ดูข้อ 2) |
