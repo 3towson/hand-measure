@@ -1,0 +1,45 @@
+/* VOICE: workshop measuring tool, calm and exact.
+   IDEA: a green self-healing cutting mat with a millimetre grid; results read like a caliper slip.
+   PICTURE: the measured frame itself with yellow measurement lines, large.
+   COLOUR+TYPE: mat green #17463a, paper #f4f1e8, caliper yellow #f5c400; IBM Plex Sans Thai + IBM Plex Mono numbers.
+   LAYOUT: one column on phones: header, file step, picture, table; picture beside table above 900px. */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap');
+:root{color-scheme:light dark;--mat:#17463a;--mat2:#0f3329;--grid:rgba(255,255,255,.07);--paper:light-dark(#f4f1e8,#16201c);--card:light-dark(#fffdf7,#1d2a25);--ink:light-dark(#18211d,#e9efe9);--mute:light-dark(#5d6a63,#9db0a6);--line:light-dark(#ddd8c8,#2f3f38);--yel:#f5c400;--good:light-dark(#1d7a3e,#5fd08a);--mid:light-dark(#9a6400,#f0b545);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 'IBM Plex Sans Thai',Tahoma,sans-serif;overflow-x:clip}
+.num,td.v{font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{background:var(--mat);color:#f4f1e8;background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:20px 20px;padding:clamp(22px,4vw,44px) max(5vw,16px) 26px}
+header h1{font-size:clamp(28px,5vw,44px);line-height:1.08;margin:0 0 8px;text-wrap:balance}
+header p{margin:0;max-width:62ch;color:#cfe0d6}
+.wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,14px)}
+.step{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:18px 0}
+.step h2{font-size:19px;margin:0 0 10px}
+.pose{border:0;padding:0;margin:0 0 12px;display:flex;flex-wrap:wrap;gap:4px 20px}.pose legend{font-weight:600;margin-bottom:4px;padding:0}.pose label{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}.pose input{width:20px;height:20px;accent-color:var(--yel)}
+.pick{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{appearance:none;border:0;border-radius:10px;background:var(--yel);color:#1b1b12;font:600 16px/1 inherit;padding:14px 20px;min-height:48px;cursor:pointer}
+.btn:focus-visible{outline:3px solid var(--mat);outline-offset:2px}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;width:0;background:var(--yel);transition:width .3s}
+#status{color:var(--mute);margin-top:8px;font-size:15px}
+details{margin-top:6px}summary{cursor:pointer;font-weight:600;min-height:32px}
+ol{margin:8px 0 0;padding-inline-start:22px}li{margin:4px 0}
+#out{display:none}
+.res{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin:18px 0}
+@media(min-width:900px){.res{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
+.shot{background:var(--mat2);border-radius:14px;padding:10px;color:#cfe0d6;font-size:14px}
+.shot canvas{width:100%;height:auto;display:block;border-radius:8px}
+.cap{margin:8px 4px 2px}
+.meta{font-size:14px;color:var(--mute);margin:4px 0 0}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{border-bottom:1px solid var(--line);padding:9px 6px;text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.v,th.v{text-align:right;white-space:nowrap}
+.how{font-size:13px;color:var(--mute)}
+td input{width:86px;font:16px 'IBM Plex Mono',monospace;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink)}
+.good{color:var(--good);font-weight:600}.mid{color:var(--mid);font-weight:600}.bad{color:var(--bad);font-weight:600}
+.grp td{background:light-dark(#efeadb,#22312b);font-weight:700;font-size:14px}
+.note{font-size:14px;color:var(--mute);line-height:1.7}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 0;border-bottom:1px solid var(--line)}.stack td{border:0;padding:2px 0}.stack td.lab{grid-column:1/-1}.stack tr.grp{display:block}.stack td.rng,.stack td.n{display:none}}

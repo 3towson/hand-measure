@@ -1,0 +1,462 @@
+// Measuring code shared by every platform: the web page (index.html, with web/stray.js) and the app's calculation page
+// (ios/HandMeasure/Engine/engine.html, built by tools/make_engine.py with web/engine_main.js). It measures one frame
+// from a colour image, LiDAR depth and the 21 tracked hand points (measureFrame), sums frames up (summarize) and fills
+// the results table. It needs the result section of index.html (<section id="out">) and the #status / #prog elements.
+const $ = id => document.getElementById(id);
+const statusEl = $('status'), progEl = $('prog');
+const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
+const FINGERS = {thumb: [1, 2, 3, 4], index: [5, 6, 7, 8], middle: [9, 10, 11, 12], ring: [13, 14, 15, 16], little: [17, 18, 19, 20]};
+const TH = {thumb: 'นิ้วโป้ง', index: 'นิ้วชี้', middle: 'นิ้วกลาง', ring: 'นิ้วนาง', little: 'นิ้วก้อย'};
+const SHORT = {thumb: 'T', index: 'I', middle: 'M', ring: 'R', little: 'L'};
+
+// ------------------------------------------------------------------ small maths
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = a => Math.hypot(...a), dist3 = (a, b) => norm(sub(a, b));
+const v2 = (a, b) => [b[0] - a[0], b[1] - a[1]], len2 = a => Math.hypot(a[0], a[1]);
+const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const unit2 = a => { const l = len2(a) || 1; return [a[0] / l, a[1] / l]; };
+const median = a => { const s = [...a].sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : NaN; };
+const pct = (a, q) => { const s = [...a].sort((x, y) => x - y); if (!s.length) return NaN; const i = (s.length - 1) * q / 100, lo = Math.floor(i); return s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (i - lo); };
+function smallestEig(C) {                                     // Jacobi on a symmetric 3x3
+  const A = C.map(r => r.slice()), V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let it = 0; it < 30; it++) {
+    let p = 0, q = 1;
+    if (Math.abs(A[0][2]) > Math.abs(A[p][q])) { p = 0; q = 2; }
+    if (Math.abs(A[1][2]) > Math.abs(A[p][q])) { p = 1; q = 2; }
+    if (Math.abs(A[p][q]) < 1e-12) break;
+    const th = 0.5 * Math.atan2(2 * A[p][q], A[q][q] - A[p][p]), c = Math.cos(th), s = Math.sin(th);
+    for (let k = 0; k < 3; k++) { const akp = A[k][p], akq = A[k][q]; A[k][p] = c * akp - s * akq; A[k][q] = s * akp + c * akq; }
+    for (let k = 0; k < 3; k++) { const apk = A[p][k], aqk = A[q][k]; A[p][k] = c * apk - s * aqk; A[q][k] = s * apk + c * aqk; }
+    for (let k = 0; k < 3; k++) { const vkp = V[k][p], vkq = V[k][q]; V[k][p] = c * vkp - s * vkq; V[k][q] = s * vkp + c * vkq; }
+  }
+  let m = 0; for (let i = 1; i < 3; i++) if (A[i][i] < A[m][m]) m = i;
+  return [V[0][m], V[1][m], V[2][m]];
+}
+function rgb2lab(r, g, b) {
+  const f = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  const R = f(r), G = f(g), B = f(b);
+  const X = (0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.9505, Y = 0.2126 * R + 0.7152 * G + 0.0722 * B, Z = (0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.089;
+  const t = v => v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116;
+  return [116 * t(Y) - 16, 500 * (t(X) - t(Y)), 200 * (t(Y) - t(Z))];
+}
+const ramanujan = (a, b) => { const h = (a - b) ** 2 / (a + b) ** 2; return Math.PI * (a + b) * (1 + 3 * h / (10 + Math.sqrt(4 - 3 * h))); };
+
+// ------------------------------------------------------------------ geometry
+function scaledK(k, W) { const s = Math.abs(2 * k[2] - W) < 0.1 * W ? 1 : W / (2 * k[2]); return k.map(v => v * s); }
+function ray(u, v, K) { return [(u - K[2]) / K[0], (v - K[3]) / K[1], 1]; }
+function to3d(pt, h, K, pl) { const r = ray(pt[0], pt[1], K), t = (h - pl.d) / dot(pl.n, r); return [r[0] * t, r[1] * t, r[2] * t]; }
+function obliqueCos(q, axis, h, K, pl) {
+  const c = to3d(q, h, K, pl), a = sub(to3d([q[0] + axis[0], q[1] + axis[1]], h, K, pl), c), al = norm(a) || 1;
+  const a3 = a.map(x => x / al), cl = norm(c), r = c.map(x => x / cl), rp = sub(r, a3.map(x => x * dot(r, a3)));
+  return Math.abs(dot(rp, pl.n)) / (norm(rp) || 1);
+}
+function fitPlane(pts) {
+  if (pts.length < 50) return null;
+  let best = null, bestN = -1;
+  for (let it = 0; it < 300; it++) {
+    const a = pts[(Math.random() * pts.length) | 0], b = pts[(Math.random() * pts.length) | 0], c = pts[(Math.random() * pts.length) | 0];
+    const n = cross(sub(b, a), sub(c, a)), nl = norm(n);
+    if (nl < 1e-6) continue;
+    const nn = n.map(x => x / nl), d = -dot(nn, a);
+    let cnt = 0;
+    for (const p of pts) if (Math.abs(dot(nn, p) + d) < 4) cnt++;
+    if (cnt > bestN) { bestN = cnt; best = {nn, d}; }
+  }
+  const inl = pts.filter(p => Math.abs(dot(best.nn, p) + best.d) < 4);
+  const m = [0, 1, 2].map(i => inl.reduce((s, p) => s + p[i], 0) / inl.length);
+  const C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const p of inl) { const q = sub(p, m); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C[i][j] += q[i] * q[j]; }
+  let n = smallestEig(C), d = -dot(n, m);
+  if (d < 0) { n = n.map(x => -x); d = -d; }
+  return {n, d, ratio: bestN / pts.length};
+}
+function bendDeg(lm) {
+  let worst = 0;
+  for (const f of ['index', 'middle', 'ring', 'little']) {
+    const id = FINGERS[f], a = v2(lm[id[0]], lm[id[1]]), b = v2(lm[id[1]], lm[id[3]]);
+    const c = (a[0] * b[0] + a[1] * b[1]) / ((len2(a) * len2(b)) || 1);
+    worst = Math.max(worst, Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI);
+  }
+  return worst;
+}
+
+// ------------------------------------------------------------------ per frame measurement
+const FH = {index: 8, middle: 8, ring: 7.5, little: 6.5, thumb: 9};   // height of each finger's centre line above the table (mm)
+function measureFrame(img, W, H, depth, conf, K, lm, up) {
+  const dw = depth.w, dh = depth.h, sx = W / dw, sy = H / dh;
+  const P3 = (i, j) => { const Z = depth.data[i * dw + j], u = (j + 0.5) * sx - 0.5, v = (i + 0.5) * sy - 0.5; return [(u - K[2]) / K[0] * Z, (v - K[3]) / K[1] * Z, Z]; };
+  // table plane: the surface right around the fingers, where the hand rests. Points far away can be the floor
+  // past the table edge, and points behind the wrist are the raised forearm, so neither is used.
+  const span = len2(v2(lm[5], lm[17]));
+  const cen = [0, 5, 9, 13, 17].reduce((s, i) => [s[0] + lm[i][0] / 5, s[1] + lm[i][1] / 5], [0, 0]);
+  const reach = Math.max(...lm.map(p => len2(v2(p, cen)))) + 0.6 * span;
+  const axisU = unit2(v2(lm[0], lm[9])), palmPoly0 = [0, 1, 2, 5, 9, 13, 17].map(i => lm[i]);
+  const inPoly = (q, poly) => { let c = false; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const [xa, ya] = poly[a], [xb, yb] = poly[b]; if ((ya > q[1]) !== (yb > q[1]) && q[0] < (xb - xa) * (q[1] - ya) / (yb - ya) + xa) c = !c; } return c; };
+  const fingerPts = []; for (let k = 1; k <= 20; k++) fingerPts.push(lm[k]);
+  for (const id of [[3, 4], [7, 8], [11, 12], [15, 16], [19, 20]]) { const a = lm[id[0]], b = lm[id[1]]; fingerPts.push([b[0] + (b[0] - a[0]) * 0.8, b[1] + (b[1] - a[1]) * 0.8]); }
+  const near = [], far = [];
+  for (let i = 0; i < dh; i += 2) for (let j = 0; j < dw; j += 2) {
+    const Z = depth.data[i * dw + j];
+    if (Z < 100 || Z > 1500 || (conf && conf.data[i * dw + j] < 2)) continue;
+    const u = (j + 0.5) * sx, v = (i + 0.5) * sy, q = [u, v];
+    if (Math.hypot(u - cen[0], v - cen[1]) >= reach) far.push(P3(i, j));
+    if ((q[0] - lm[0][0]) * axisU[0] + (q[1] - lm[0][1]) * axisU[1] < 0.1 * span) continue;   // wrist / forearm side
+    if (inPoly(q, palmPoly0)) continue;
+    let dmin = 1e9; for (const f of fingerPts) dmin = Math.min(dmin, Math.hypot(u - f[0], v - f[1]));
+    if (dmin > 0.3 * span && dmin < 1.3 * span) near.push(P3(i, j));
+  }
+  const pl = fitPlane(near.length >= 120 ? near : far);
+  if (!pl) return {reject: 'หาพื้นโต๊ะไม่เจอ'};
+  const tilt = Math.acos(Math.abs(pl.n[2])) * 180 / Math.PI;
+  if (tilt > 35) return {reject: 'กล้องเอียงเกินไป'};
+  const height = new Float32Array(dw * dh);
+  for (let i = 0; i < dh; i++) for (let j = 0; j < dw; j++) {
+    const Z = depth.data[i * dw + j];
+    height[i * dw + j] = (Z > 100 && Z < 1500) ? dot(pl.n, P3(i, j)) + pl.d : 0;
+  }
+  const hAt = (x, y) => { const j = Math.floor((x + 0.5) / sx), i = Math.floor((y + 0.5) / sy); return (i >= 0 && j >= 0 && i < dh && j < dw) ? height[i * dw + j] : 0; };
+  const hSample = (list, q) => { const v = []; for (const p of list) { const j = Math.floor((p[0] + 0.5) / sx), i = Math.floor((p[1] + 0.5) / sy); if (i >= 0 && j >= 0 && i < dh && j < dw && (!conf || conf.data[i * dw + j] >= 1)) v.push(height[i * dw + j]); } return v.length >= 3 ? pct(v, q) : null; };
+
+  // colour model + hand mask on a downscaled region of interest
+  const fw = span / 3.3;
+  let x0 = Math.min(...lm.map(p => p[0])), x1 = Math.max(...lm.map(p => p[0])), y0 = Math.min(...lm.map(p => p[1])), y1 = Math.max(...lm.map(p => p[1]));
+  const pad = 0.35 * Math.max(x1 - x0, y1 - y0);
+  const X0 = Math.max(0, Math.floor(x0 - pad)), Y0 = Math.max(0, Math.floor(y0 - pad)), X1 = Math.min(W, Math.ceil(x1 + pad)), Y1 = Math.min(H, Math.ceil(y1 + pad));
+  const s = Math.min(1, 900 / Math.max(X1 - X0, Y1 - Y0)), mw = Math.max(1, Math.round((X1 - X0) * s)), mh = Math.max(1, Math.round((Y1 - Y0) * s));
+  const px = (x, y) => { const xi = Math.min(W - 1, Math.max(0, x | 0)), yi = Math.min(H - 1, Math.max(0, y | 0)), o = (yi * W + xi) * 4; return [img[o], img[o + 1], img[o + 2]]; };
+  const lab = new Float32Array(mw * mh * 3);
+  for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) { const c = rgb2lab(...px(X0 + (x + 0.5) / s, Y0 + (y + 0.5) / s)); lab.set(c, (y * mw + x) * 3); }
+  const segs = [];
+  for (const [f, id] of Object.entries(FINGERS)) { const ch = f === 'thumb' ? id : id; for (let k = 0; k < ch.length - 1; k++) segs.push([lm[ch[k]], lm[ch[k + 1]]]); }
+  for (const i of [5, 9, 13, 17, 1]) segs.push([lm[0], lm[i]]);
+  const distSeg = (p) => { let m = 1e9; for (const [a, b] of segs) { const ab = v2(a, b), ap = v2(a, p), t = Math.max(0, Math.min(1, (ab[0] * ap[0] + ab[1] * ap[1]) / ((ab[0] ** 2 + ab[1] ** 2) || 1))); m = Math.min(m, Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t)); } return m; };
+  const skin = [], bg = [];
+  for (let k = 0; k < 4000; k++) {
+    const x = (Math.random() * mw) | 0, y = (Math.random() * mh) | 0, X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, d = distSeg([X, Y]), c = lab.subarray((y * mw + x) * 3, (y * mw + x) * 3 + 3);
+    if (d < 0.18 * fw) skin.push([...c]); else if (d > 1.3 * fw && hAt(X, Y) < 1.5) bg.push([...c]);
+  }
+  if (skin.length < 30 || bg.length < 30) return {reject: 'แยกมือจากพื้นหลังไม่ได้'};
+  const stats = a => { const m = [0, 1, 2].map(i => median(a.map(c => c[i]))); const v = [0, 1, 2].map(i => Math.max(9, median(a.map(c => (c[i] - m[i]) ** 2)) * 2.2)); return {m, v}; };
+  const S = stats(skin), B = stats(bg);
+  const score = (c, M) => (c[0] - M.m[0]) ** 2 / M.v[0] + (c[1] - M.m[1]) ** 2 / M.v[1] + (c[2] - M.m[2]) ** 2 / M.v[2] + Math.log(M.v[0] * M.v[1] * M.v[2]);
+  let mask = new Uint8Array(mw * mh);
+  for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
+    const o = y * mw + x, c = lab.subarray(o * 3, o * 3 + 3), X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, h = hAt(X, Y);
+    let d = score(c, B) - score(c, S);
+    if (h > 5) d += 2; else if (h < 0.8) d -= 2;
+    mask[o] = d > 0 ? 1 : 0;
+  }
+  // keep the component that holds the palm, close tiny gaps
+  const keep = new Uint8Array(mw * mh), st = [];
+  const sx0 = Math.round((cen[0] - X0) * s), sy0 = Math.round((cen[1] - Y0) * s);
+  if (sx0 >= 0 && sy0 >= 0 && sx0 < mw && sy0 < mh && mask[sy0 * mw + sx0]) st.push(sy0 * mw + sx0);
+  while (st.length) { const o = st.pop(); if (keep[o] || !mask[o]) continue; keep[o] = 1; const x = o % mw, y = (o / mw) | 0; if (x > 0) st.push(o - 1); if (x < mw - 1) st.push(o + 1); if (y > 0) st.push(o - mw); if (y < mh - 1) st.push(o + mw); }
+  if (st.length === 0 && keep.reduce((a, b) => a + b, 0) > 50) mask = keep;
+  const inMask = (X, Y) => { const x = Math.floor((X - X0) * s), y = Math.floor((Y - Y0) * s); return x >= 0 && y >= 0 && x < mw && y < mh ? mask[y * mw + x] : -1; };
+
+  const labAt = (X, Y) => {                                    // bilinear Lab sample at full resolution
+    const x = Math.min(W - 2, Math.max(0, X)), y = Math.min(H - 2, Math.max(0, Y)), xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi;
+    const a = px(xi, yi), b = px(xi + 1, yi), c = px(xi, yi + 1), d = px(xi + 1, yi + 1);
+    const m = [0, 1, 2].map(k => a[k] * (1 - fx) * (1 - fy) + b[k] * fx * (1 - fy) + c[k] * (1 - fx) * fy + d[k] * fx * fy);
+    return rgb2lab(m[0], m[1], m[2]);
+  };
+  function edge(p, dir, maxLen) {
+    const u = unit2(dir);
+    let t = 0, seen = false, last = 0, outRun = 0, dEst = null;
+    for (; t <= maxLen; t += 0.5) {
+      const m = inMask(p[0] + u[0] * t, p[1] + u[1] * t);
+      if (m < 0) return null;
+      if (m) { seen = true; last = t; outRun = 0; } else if (seen && ++outRun >= 4) { dEst = last + 0.25; break; }
+    }
+    if (dEst == null) return null;
+    const lo = Math.max(0.35 * dEst, dEst - 16), avg = (a, b) => { const acc = [0, 0, 0]; for (let k = 0; k < 8; k++) { const t2 = a + (b - a) * k / 7, c = labAt(p[0] + u[0] * t2, p[1] + u[1] * t2); acc[0] += c[0] / 8; acc[1] += c[1] / 8; acc[2] += c[2] / 8; } return acc; };
+    const ins = avg(lo, dEst - 5), outs = avg(dEst + 6, dEst + 14), df = sub(outs, ins), con = norm(df);
+    if (con < 12) return dEst;
+    let prevT = null, prevF = null;
+    for (let t2 = dEst - 8; t2 <= dEst + 8; t2 += 0.25) {
+      const f = dot(sub(labAt(p[0] + u[0] * t2, p[1] + u[1] * t2), ins), df) / (con * con);
+      if (f >= 0.5) return prevT == null ? dEst : prevT + (0.5 - prevF) / ((f - prevF) || 1e-9) * 0.25;
+      prevT = t2; prevF = f;
+    }
+    return dEst;
+  }
+
+  // palm-up: the distal wrist crease is a thin dark line across the wrist. Average the lightness across a strip
+  // along the hand axis, remove the slow trend, and take the most distal clear valley near the wrist landmark.
+  // In dim light the tracker puts its wrist point up in the heel of the palm, 2-3 cm past the crease, so the
+  // search reaches 40 mm back toward the forearm; it stops early where the forearm leaves the image or the mask.
+  function findCrease() {
+    const ax = unit2(v2(lm[0], lm[9])), pr = [-ax[1], ax[0]];
+    const hw = [];
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const v = hAt(lm[0][0] + dx * sx, lm[0][1] + dy * sy); if (v > 5) hw.push(v); }
+    const hW = hw.length > 10 ? Math.min(60, Math.max(15, median(hw))) : 35;
+    const mmpx = dist3(to3d(lm[0], hW, K, pl), to3d([lm[0][0] + ax[0] * 20, lm[0][1] + ax[1] * 20], hW, K, pl)) / 20;
+    const T1 = 12, dt = 0.25, all = [];
+    for (let t = -40; t <= T1 + 1e-9; t += dt) {
+      const c = [lm[0][0] + ax[0] * t / mmpx, lm[0][1] + ax[1] * t / mmpx];
+      let sum = 0, n = 0;
+      for (let q = -6; q <= 6; q += 0.5) {
+        const X = c[0] + pr[0] * q / mmpx, Y = c[1] + pr[1] * q / mmpx;
+        if (X < 0 || Y < 0 || X >= W || Y >= H || inMask(X, Y) !== 1) continue;
+        sum += labAt(X, Y)[0]; n++;
+      }
+      all.push(n >= 12 ? sum / n : NaN);
+    }
+    // keep the part that runs back from the fingers' side until the strip leaves the hand for 2 mm
+    let lo = all.length - 1, gap = 0;
+    for (let i = all.length - 1; i >= 0; i--) { if (isNaN(all[i])) { if (++gap >= 8) break; } else { gap = 0; lo = i; } }
+    const T0 = -40 + lo * dt, prof = all.slice(lo);
+    if (T0 > -16 || prof.filter(isNaN).length > prof.length * 0.1) return null;
+    const fill = prof.map((v, i) => isNaN(v) ? prof.find(x => !isNaN(x)) : v);
+    const box = (a, r) => a.map((_, i) => { let s = 0, n = 0; for (let k = Math.max(0, i - r); k <= Math.min(a.length - 1, i + r); k++) { s += a[k]; n++; } return s / n; });
+    const trend = box(fill, 14), res = box(fill.map((v, i) => v - trend[i]), 2);
+    const noise = median(res.map(Math.abs)) * 1.4826 + 1e-6, cand = [], weak = [];
+    for (let i = 6; i < res.length - 6; i++) {
+      let isMin = true; for (let k = 1; k <= 6; k++) if (res[i] > res[i - k] || res[i] > res[i + k]) { isMin = false; break; }
+      if (!isMin) continue;
+      if (-res[i] > Math.max(1.0, 2.5 * noise)) cand.push({i, d: -res[i]});
+      else if (-res[i] > Math.max(0.6, 1.5 * noise)) weak.push({i, d: -res[i]});
+    }
+    if (!cand.length) return null;
+    const dmax = Math.max(...cand.map(c => c.d)), pick = cand.filter(c => c.d >= 0.5 * dmax).reduce((a, b) => b.i > a.i ? b : a);
+    const at = c => {                                          // image point and 3D point of a valley
+      const off = T0 + c.i * dt, pt = [lm[0][0] + ax[0] * off / mmpx, lm[0][1] + ax[1] * off / mmpx];
+      const hc = []; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const v = hAt(pt[0] + dx * sx, pt[1] + dy * sy); if (v > 5) hc.push(v); }
+      const hC = hc.length > 6 ? Math.min(60, Math.max(15, median(hc))) : hW;
+      return {off, pt, P: to3d(pt, hC, K, pl), rel: c.d / dmax};
+    };
+    const best = at(pick), pt = best.pt;
+    return {...best, cands: cand.concat(weak).map(at), e1: [pt[0] + pr[0] * 9 / mmpx, pt[1] + pr[1] * 9 / mmpx], e2: [pt[0] - pr[0] * 9 / mmpx, pt[1] - pr[1] * 9 / mmpx]};
+  }
+
+  const m = {}, lines = [];
+  const palmPoly = [0, 5, 9, 13, 17].map(i => lm[i]);
+  const palmPts = [cen];
+  for (const p of palmPoly) for (const f of [0.2, 0.4, 0.6]) palmPts.push(lerp2(cen, p, f));
+  const hp = hSample(palmPts, 75);
+  // LiDAR depth is far too coarse for fingers (they vanish into the table or pick up the palm), so finger heights
+  // are anatomical constants here and finger thickness comes later from the multi-angle fit
+  if (hp != null && (hp < 12 || hp > 50)) return {reject: 'มือไม่ได้วางราบบนโต๊ะ'};
+  const tipH = ['index', 'middle', 'ring', 'little'].map(f => hSample([0.65, 0.75, 0.85].map(t => lerp2(lm[FINGERS[f][0]], lm[FINGERS[f][3]], t)), 50)).filter(x => x != null);
+  if (tipH.length >= 3 && median(tipH) > 24) return {reject: 'มือไม่ได้วางราบบนโต๊ะ'};
+  m.palm_thickness = hp;
+  const thick = {}, raw = {};
+  let midTip = null;
+  for (const [f, id] of Object.entries(FINGERS)) {
+    const [b0, j1, j2, tip] = id.map(i => lm[i]);
+    const [sa, sb] = f === 'thumb' ? [j1, j2] : [b0, j1];
+    const [ta, tb] = f === 'thumb' ? [null, null] : [j1, j2];
+    const centre = []; for (let k = 0; k < 7; k++) centre.push(lerp2(sa, sb, 0.3 + 0.45 * k / 6));
+    const hm = FH[f];
+    for (const [tag, a, b, fr] of [['width', sa, sb, 0.55], ['width2', ta, tb, 0.5]]) {
+      if (!a) continue;
+      const q = lerp2(a, b, fr), ax = v2(a, b), perp = unit2([-ax[1], ax[0]]);
+      const d1 = edge(q, perp, fw * 1.6), d2 = edge(q, [-perp[0], -perp[1]], fw * 1.6);
+      if (d1 == null || d2 == null || d1 + d2 > 1.9 * fw) { m[f + '_' + tag] = null; continue; }
+      const e1 = [q[0] + perp[0] * d1, q[1] + perp[1] * d1], e2 = [q[0] - perp[0] * d2, q[1] - perp[1] * d2];
+      const w = dist3(to3d(e1, hm, K, pl), to3d(e2, hm, K, pl)) * obliqueCos(lerp2(e1, e2, 0.5), ax, hm, K, pl);
+      m[f + '_' + tag] = w;
+      if (tag === 'width') raw[f] = {e1, e2, ax};
+      if (tag === 'width') lines.push([e1, e2, SHORT[f] + ' ' + w.toFixed(1)]);
+    }
+    const chain = (f === 'thumb' ? id.slice(1) : id).map(i => lm[i]);
+    const P = chain.map(p => to3d(p, hm, K, pl));
+    let L = 0; for (let k = 0; k < P.length - 1; k++) L += dist3(P[k], P[k + 1]);
+    const dirT = v2(chain[chain.length - 2], chain[chain.length - 1]), ext = edge(chain[chain.length - 1], dirT, fw * 1.5);
+    if (ext == null) m[f + '_length'] = null;
+    else {
+      const u = unit2(dirT), te = [chain[chain.length - 1][0] + u[0] * ext, chain[chain.length - 1][1] + u[1] * ext];
+      m[f + '_length'] = L + dist3(to3d(te, hm, K, pl), P[P.length - 1]);
+      if (f === 'middle') midTip = te;
+    }
+  }
+  // distance along the table, ignoring the height difference between the two points
+  const flat = (A, B) => { const d = sub(A, B), k = dot(d, pl.n); return norm(sub(d, pl.n.map(x => x * k))); };
+  if (midTip) {
+    const Bp = to3d(midTip, FH.middle, K, pl);
+    m.hand_length = flat(to3d(lm[0], 12, K, pl), Bp);
+    let start = lm[0];
+    if (up) {
+      const cr = findCrease();
+      if (cr) {
+        m._hl_crease = flat(cr.P, Bp); m._crease_off = cr.off; start = cr.pt;
+        m._crease_cands = cr.cands.map(c => ({L: flat(c.P, Bp), rel: c.rel, off: c.off}));
+        lines.push([cr.e1, cr.e2, 'รอยพับ']);
+      }
+    }
+    if (!up || m._hl_crease) lines.push([start, midTip, 'Len ' + (m._hl_crease || m.hand_length).toFixed(1)]);
+  }
+  const dv = v2(lm[17], lm[5]);
+  const d1 = edge(lm[5], dv, fw * 1.5), d2 = edge(lm[17], [-dv[0], -dv[1]], fw * 1.5);
+  if (d1 != null && d2 != null) {
+    const u = unit2(dv), e1 = [lm[5][0] + u[0] * d1, lm[5][1] + u[1] * d1], e2 = [lm[17][0] - u[0] * d2, lm[17][1] - u[1] * d2];
+    const he = 8;
+    let w = dist3(to3d(e1, he, K, pl), to3d(e2, he, K, pl));
+    for (const [e, f, b, t] of [[e1, 'index', 5, 6], [e2, 'little', 17, 18]]) {
+      const ah = (m[f + '_width'] || 2 * he) / 2, cs = obliqueCos(e, v2(lm[b], lm[t]), he, K, pl);
+      w -= ah * (1 / Math.max(cs, 0.5) - 1);
+    }
+    m.hand_width = w;
+    lines.push([e1, e2, 'W ' + w.toFixed(1)]);
+  } else m.hand_width = null;
+  return {m, lines, raw, K, plane: pl, height, mask, roi: {X0, Y0, s, mw, mh}, dist: pl.d, tilt};
+}
+
+// ------------------------------------------------------------------ metrics, table, drawing
+const METRICS = [['hand_length', 'ความยาวมือ', 'กลางรอยพับข้อมือถึงปลายนิ้วกลาง ด้านฝ่ามือ'], ['hand_width', 'ความกว้างมือ', 'ขอบด้านนิ้วชี้ถึงขอบด้านนิ้วก้อย ตรงแนวข้อโคนนิ้ว ไม่รวมนิ้วโป้ง']];
+const GROUPS = [['ทั้งมือ', 0]];
+for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
+  GROUPS.push([TH[f], METRICS.length]);
+  METRICS.push([f + '_length', 'ความยาว', f === 'thumb' ? 'จากข้อที่ใกล้ฝ่ามือถึงปลายนิ้ว' : 'ปุ่มข้อโคนนิ้วหลังมือถึงปลายนิ้ว นิ้วเหยียดตรง']);
+  METRICS.push([f + '_width', 'ความกว้าง ท่อนโคน', 'เวอร์เนียกลางท่อนโคนนิ้ว ซ้าย–ขวา']);
+  if (f !== 'thumb') METRICS.push([f + '_width2', 'ความกว้าง ท่อนกลาง', 'เวอร์เนียกลางท่อนกลางนิ้ว']);
+  METRICS.push([f + '_thickness', 'ความหนา ท่อนโคน', 'ประมาณจากความกว้าง (ปรับเทียบจากมือจริง 1 คน)']);
+  METRICS.push([f + '_circ', 'เส้นรอบ ท่อนโคน', 'พันสายวัดรอบโคนนิ้ว (ประมาณจากความกว้าง ปรับเทียบจากมือจริง 1 คน)']);
+}
+GROUPS.push(['ฝ่ามือ', METRICS.length]);
+METRICS.push(['palm_thickness', 'ความหนาฝ่ามือ', 'จากโต๊ะถึงหลังมือกลางฝ่ามือ (ค่าประมาณจาก LiDAR)']);
+const esc = t => String(t).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+
+// A finger of half-width a and half-thickness b, seen at angle θ across its axis, shows a silhouette w with
+// (w/2)^2 = a^2 cos^2θ + b^2 sin^2θ. Frames from different angles give a least-squares fit for a^2 and b^2.
+function fitFinger(frames, f) {
+  const rows = frames.filter(fr => fr.raw && fr.raw[f]);
+  if (rows.length < 8) return null;
+  const solve2 = pts => {
+    let S11 = 0, S12 = 0, S22 = 0, T1 = 0, T2 = 0;
+    for (const p of pts) { S11 += p.c2 * p.c2; S12 += p.c2 * p.s2; S22 += p.s2 * p.s2; T1 += p.y * p.c2; T2 += p.y * p.s2; }
+    const det = S11 * S22 - S12 * S12;
+    return Math.abs(det) < 1e-9 ? null : [(T1 * S22 - T2 * S12) / det, (S11 * T2 - S12 * T1) / det];
+  };
+  let h = FH[f], ab = null, pts = [];
+  for (let it = 0; it < 3; it++) {
+    pts = rows.map(fr => {
+      const {e1, e2, ax} = fr.raw[f], A = to3d(e1, h, fr.K, fr.plane), B = to3d(e2, h, fr.K, fr.plane);
+      const c = obliqueCos(lerp2(e1, e2, 0.5), ax, h, fr.K, fr.plane), w = dist3(A, B);
+      return {y: (w * c / 2) ** 2, c2: c * c, s2: 1 - c * c};
+    });
+    const s2 = pts.map(p => p.s2).sort((x, y) => x - y);
+    if (s2[s2.length - 2] - s2[1] < 0.06) return {short: true, spread: Math.asin(Math.sqrt(Math.max(0, s2[s2.length - 2]))) * 180 / Math.PI};
+    ab = solve2(pts);
+    if (!ab) return null;
+    const res = pts.map(p => p.y - ab[0] * p.c2 - ab[1] * p.s2), mad = median(res.map(Math.abs)) + 1e-6;
+    pts = pts.filter((p, i) => Math.abs(res[i]) < 3 * 1.4826 * mad);
+    ab = solve2(pts) || ab;
+    if (ab[0] <= 0 || ab[1] <= 0) return null;
+    h = Math.sqrt(ab[1]);
+  }
+  const a = Math.sqrt(ab[0]), b = Math.sqrt(ab[1]);
+  if (b / a < 0.5 || b / a > 1.3) return null;
+  const half = k => { const sub = pts.filter((_, i) => i % 2 === k), x = sub.length >= 5 && solve2(sub); return x && x[0] > 0 && x[1] > 0 ? 2 * Math.sqrt(x[1]) : null; };
+  const all = [half(0), half(1), 2 * b].filter(Boolean);
+  return {thick: 2 * b, n: pts.length, lo: Math.min(...all), hi: Math.max(...all)};
+}
+
+const CIRC_K = 0.99;
+function summarize(results, up) {
+  const out = {};
+  for (const [k] of METRICS) {
+    if (/^(index|middle|ring|little|thumb)_(thickness|circ)$/.test(k)) continue;
+    const v = results.map(r => r.m[k]).filter(x => x != null && isFinite(x));
+    if (!v.length) { out[k] = null; continue; }
+    const md = median(v), mad = median(v.map(x => Math.abs(x - md))) + 1e-6;
+    const kept = v.filter(x => Math.abs(x - md) <= 3 * 1.4826 * mad + 0.5);
+    out[k] = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
+  }
+  const hc = results.map(r => r.m._hl_crease).filter(x => x != null && isFinite(x));
+  out._crease = {found: hc.length, of: results.length};
+  if (hc.length >= Math.max(3, 0.4 * results.length)) {
+    const md = median(hc), mad = median(hc.map(x => Math.abs(x - md))) + 1e-6, kept = hc.filter(x => Math.abs(x - md) <= 3 * 1.4826 * mad + 0.5);
+    out.hand_length = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
+    out._crease.used = true;
+    out._crease.off = median(results.map(r => r.m._crease_off).filter(x => x != null));
+  } else if (up) {
+    // palm-up without the crease: the tracker's wrist point can sit 2-3 cm up in the palm, so a length from it
+    // looks fine but is too short. Keep it only for checking and show no hand length.
+    out._hl_vision = out.hand_length;
+    out.hand_length = null;
+  }
+  out._short = 0;
+  out._mv = {};
+  // Thickness and circumference: on a real hand the multi-angle fit came out 7-10 mm too thick, so it is kept only for
+  // checking (window.__result.summary._mv). The values shown come from the width: the base of a finger is close to round.
+  // CIRC_K = measured circumference / (pi x width), from tape measurements of one hand (index 0.99, middle 1.05,
+  // ring 0.97, little 0.96). It needs more hands before it can be trusted.
+  for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
+    out[f + '_thickness'] = out[f + '_circ'] = null;
+    if (f === 'thumb') continue;                       // the thumb lies on its side; its width in view is not its width
+    const w = out[f + '_width'];
+    const fit = fitFinger(results, f);
+    if (fit && fit.short) out._short = Math.max(out._short, fit.spread);
+    else if (fit) out._mv[f] = +fit.thick.toFixed(1);
+    if (!w) continue;
+    const th = x => 2 * (CIRC_K * x - x / 2), ci = x => CIRC_K * Math.PI * x;
+    out[f + '_thickness'] = {median: th(w.median), p25: th(w.p25), p75: th(w.p75), n: w.n};
+    out[f + '_circ'] = {median: ci(w.median), p25: ci(w.p25), p75: ci(w.p75), n: w.n};
+  }
+  return out;
+}
+function renderTable(sum) {
+  let html = '', g = 0;
+  METRICS.forEach(([k, label, how], i) => {
+    while (g < GROUPS.length && GROUPS[g][1] === i) { html += `<tr class="grp"><td colspan="6">${esc(GROUPS[g][0])}</td></tr>`; g++; }
+    const s = sum[k];
+    if (!s && k === 'hand_length' && sum._hl_vision) how = 'หารอยพับข้อมือไม่เจอ จึงยังไม่แสดงค่า: สแกนใหม่ในที่สว่าง ให้เห็นข้อมือชัด';
+    if (!s && /_(thickness|circ)$/.test(k) && k !== 'palm_thickness') how =k.startsWith('thumb') ? 'ยังวัดนิ้วโป้งไม่ได้ เพราะนิ้วโป้งวางตะแคง' : 'วัดความกว้างนิ้วนี้ไม่ได้ เลยประมาณไม่ได้';
+    html += `<tr data-v="${s ? s.median.toFixed(2) : ''}"><td class="lab"><b>${esc(label)}</b><div class="how">${esc(how)}</div></td>` +
+      `<td class="v">${s ? s.median.toFixed(1) : '—'}</td><td class="v rng">${s ? s.p25.toFixed(1) + '–' + s.p75.toFixed(1) : ''}</td><td class="v n">${s ? s.n : 0}</td>` +
+      `<td><input type="number" inputmode="decimal" step="0.1" placeholder="มม." aria-label="${esc(label)} ที่วัดเอง"></td><td class="v diff"></td></tr>`;
+  });
+  $('tb').innerHTML = html;
+  for (const tr of $('tb').querySelectorAll('tr[data-v]')) {
+    const inp = tr.querySelector('input'), cell = tr.querySelector('.diff'), v = parseFloat(tr.dataset.v);
+    inp.addEventListener('input', () => {
+      const x = parseFloat(inp.value);
+      if (isNaN(x) || isNaN(v)) { cell.textContent = ''; return; }
+      const d = v - x, cls = Math.abs(d) <= 2 ? 'good' : Math.abs(d) <= 5 ? 'mid' : 'bad';
+      cell.innerHTML = `<span class="${cls}">${d > 0 ? '+' : ''}${d.toFixed(1)}<br><small>${(d / x * 100).toFixed(1)}%</small></span>`;
+    });
+  }
+}
+function drawBest(best, W, H) {
+  const lm = best.lm;
+  let x0 = Math.min(...lm.map(p => p[0])), x1 = Math.max(...lm.map(p => p[0])), y0 = Math.min(...lm.map(p => p[1])), y1 = Math.max(...lm.map(p => p[1]));
+  const pad = 0.32 * Math.max(x1 - x0, y1 - y0);
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(W, x1 + pad); y1 = Math.min(H, y1 + pad);
+  const sc = Math.min(1, 1100 / Math.max(x1 - x0, y1 - y0));
+  const cv = $('cv'); cv.width = Math.round((x1 - x0) * sc); cv.height = Math.round((y1 - y0) * sc);
+  const g = cv.getContext('2d');
+  g.drawImage(best.canvas, x0, y0, x1 - x0, y1 - y0, 0, 0, cv.width, cv.height);
+  const T = p => [(p[0] - x0) * sc, (p[1] - y0) * sc];
+  const r = best.roi, tint = g.getImageData(0, 0, cv.width, cv.height);
+  for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) {
+    const X = x / sc + x0, Y = y / sc + y0, mx = Math.floor((X - r.X0) * r.s), my = Math.floor((Y - r.Y0) * r.s);
+    if (mx >= 0 && my >= 0 && mx < r.mw && my < r.mh && best.mask[my * r.mw + mx]) { const o = (y * cv.width + x) * 4; tint.data[o] = tint.data[o] * 0.6 + 24; tint.data[o + 1] = tint.data[o + 1] * 0.6 + 90; tint.data[o + 2] = tint.data[o + 2] * 0.6 + 40; }
+  }
+  g.putImageData(tint, 0, 0);
+  g.lineCap = 'round';
+  g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2;
+  for (const id of Object.values(FINGERS)) { g.beginPath(); [0, ...id].forEach((i, k) => { const p = T(lm[i]); k ? g.lineTo(...p) : g.moveTo(...p); }); g.stroke(); }
+  g.fillStyle = '#ff4136'; for (const p of lm) { const q = T(p); g.beginPath(); g.arc(q[0], q[1], 4, 0, 7); g.fill(); }
+  const fs = Math.max(14, cv.width / 42), cen = T([0, 5, 9, 13, 17].reduce((s, i) => [s[0] + lm[i][0] / 5, s[1] + lm[i][1] / 5], [0, 0]));
+  g.font = `600 ${fs}px "IBM Plex Mono", monospace`;
+  for (const [a, b, label] of best.lines) {
+    const A = T(a), B = T(b);
+    g.strokeStyle = '#f5c400'; g.lineWidth = 3; g.beginPath(); g.moveTo(...A); g.lineTo(...B); g.stroke();
+    const far = len2(v2(A, cen)) >= len2(v2(B, cen)) ? [A, B] : [B, A], u = unit2(v2(far[1], far[0]));
+    const tw = g.measureText(label).width, ax = far[0][0] + u[0] * 12, ay = far[0][1] + u[1] * 12;
+    const ox = u[0] < -0.3 ? ax - tw : u[0] > 0.3 ? ax : ax - tw / 2, oy = u[1] > 0.3 ? ay + fs : u[1] < -0.3 ? ay : ay + fs / 2;
+    g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(label, ox, oy); g.fillStyle = '#f5c400'; g.fillText(label, ox, oy);
+  }
+  // height map
+  const hv = $('hv'), dw = best.depthW, dh = best.depthH, j0 = Math.floor(x0 / W * dw), j1 = Math.ceil(x1 / W * dw), i0 = Math.floor(y0 / H * dh), i1 = Math.ceil(y1 / H * dh);
+  hv.width = Math.max(1, j1 - j0); hv.height = Math.max(1, i1 - i0);
+  const hg = hv.getContext('2d'), im = hg.createImageData(hv.width, hv.height);
+  for (let i = i0; i < i1; i++) for (let j = j0; j < j1; j++) {
+    const t = Math.max(0, Math.min(1, best.height[i * dw + j] / 30)), o = ((i - i0) * hv.width + (j - j0)) * 4;
+    im.data[o] = 255 * Math.min(1, Math.max(0, 1.5 - Math.abs(4 * t - 3))); im.data[o + 1] = 255 * Math.min(1, Math.max(0, 1.5 - Math.abs(4 * t - 2))); im.data[o + 2] = 255 * Math.min(1, Math.max(0, 1.5 - Math.abs(4 * t - 1))); im.data[o + 3] = 255;
+  }
+  hg.putImageData(im, 0, 0);
+  hv.style.imageRendering = 'pixelated';
+}

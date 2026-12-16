@@ -10,9 +10,12 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 
 | Path | What |
 |---|---|
-| `index.html` | **Source of the measuring code** and also the LiDAR web page (Stray Scanner zips, MediaPipe from CDN). `measureFrame` measures one frame, `findCrease` finds the wrist crease (palm-up), `summarize` takes medians, `CIRC_K` turns finger width into circumference, `FH` holds finger heights above the table. |
-| `tools/engine_main.js` | Reads a scan saved by the app (`manifest.json`, JPEG, Float32 depth in metres 256×192, UInt8 confidence) and posts the result to Swift (`webkit.messageHandlers.hm`). |
-| `tools/make_engine.py` | Builds `ios/HandMeasure/Engine/engine.html` from `index.html` + `engine_main.js`. **Never edit engine.html by hand; run this after every change to index.html.** |
+| `web/measure.js` | **The measuring code, shared by every platform.** `measureFrame` measures one frame, `findCrease` finds the wrist crease (palm-up), `summarize` takes medians, `renderTable` fills the results, `CIRC_K` turns finger width into circumference, `FH` holds finger heights above the table. |
+| `index.html` | The LiDAR web page (GitHub Pages): markup only. Loads `web/style.css`, MediaPipe from CDN, `web/measure.js`, then `web/stray.js`. Its `<section id="out">` is also the app's results section. |
+| `web/stray.js` | Web page only: reads Stray Scanner zips (own zip/PNG readers), tracks the hand with MediaPipe, runs the measurement. |
+| `web/style.css` | Style for the web page and the app's results page. |
+| `web/engine_main.js` | App only: reads a scan saved by the app (`manifest.json`, JPEG, Float32 depth in metres 256×192, UInt8 confidence) and posts the result to Swift (`webkit.messageHandlers.hm`). |
+| `tools/make_engine.py` | Builds `ios/HandMeasure/Engine/engine.html` by copying in `web/style.css`, the result section of `index.html`, `web/measure.js` and `web/engine_main.js` (one file, so Swift is unchanged). **Never edit engine.html by hand; run this after every change in `web/` or to the result section.** |
 | `tools/test_engine.py` | Runs engine.html headless on scans in `scans/` and prints the summary and per-frame crease lengths. |
 | `tools/shift_wrist.py` | Copies a scan with the wrist landmark moved toward the knuckles (what dim light does) to check the crease search. |
 | `tools/stray_to_app.py`, `tools/scan_diag.py` | Convert a Stray Scanner folder to the app format (needs mediapipe 0.10.21, Python ≤ 3.12, ffmpeg); per-frame plane/height diagnosis. |
@@ -29,7 +32,7 @@ device has it, the mat otherwise), Android later in `android/`. Branches are onl
 
 0. `git pull` first. The owner switches between a desktop PC and a notebook; GitHub is the only link between them.
    Not synced: `scans/` (with `tape.txt`), `ipa/`, Claude memory and chat history. Write what both machines need here.
-1. Change `index.html` (measuring) and/or `ios/HandMeasure/*.swift` (app).
+1. Change `web/measure.js` (measuring) and/or `ios/HandMeasure/*.swift` (app).
 2. `python tools/make_engine.py`, then `python tools/test_engine.py scans/<scan>` on every scan in `scans/`;
    compare with the previous numbers before and after the change.
 3. Commit and push to `ios-app`. There is no Mac: Swift compiles only in GitHub Actions
