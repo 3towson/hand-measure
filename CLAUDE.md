@@ -16,10 +16,13 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `tools/test_engine.py` | Runs engine.html headless on scans in `scans/` and prints the summary and per-frame crease lengths. |
 | `tools/shift_wrist.py` | Copies a scan with the wrist landmark moved toward the knuckles (what dim light does) to check the crease search. |
 | `tools/stray_to_app.py`, `tools/scan_diag.py` | Convert a Stray Scanner folder to the app format (needs mediapipe 0.10.21, Python ≤ 3.12, ffmpeg); per-frame plane/height diagnosis. |
+| `mat/`, `tools/make_mat.py` | Printable A4 measuring mat for scans without LiDAR: 20 ArUco markers (ARUCO_MIP_36h12, 22 mm) around the border; `mat/hm-mat-a4.json` holds each marker's corners in mm (x right, y down the page toward the wrist). Read with js-aruco2 using `maxHammingDistance` ≈ 5. Never change a printed layout without bumping its version. Plan: `docs/PLAN-TH.md`, task 1B. |
 | `ios/` | SwiftUI + ARKit (sceneDepth) + Vision hand pose. `ScanModel.swift`: live guidance (5 zones with minimum tilts, lifted-hand check, wrist-in-view check), frame capture. `ScanStore.swift`: saving and zipping scans. `ResultView.swift`: WKWebView loading engine.html via `hm://local/`. `project.yml` is XcodeGen. |
 | `.github/workflows/ios.yml` | Builds an unsigned `HandMeasure.ipa` on macos-15 when `ios/**` changes; artifact `HandMeasure-ipa`. |
 | `scans/` | The owner's scans and tape values (`scans/tape.txt`: date, result key, mm). Git-ignored. |
 
+Platforms are folders on one branch, not separate branches: one measuring code for all, one iOS app (LiDAR when the
+device has it, the mat otherwise), Android later in `android/`. Branches are only for short experiments.
 `main` serves the web page on GitHub Pages and still has an older `index.html`. Ask the owner before merging into `main`.
 
 ## Working loop
