@@ -1,6 +1,6 @@
 {
  "name": "hm-mat-a4",
- "version": 1,
+ "version": 2,
  "units": "mm",
  "paper": {
   "w": 210.0,
@@ -13,6 +13,38 @@
  "check": {
   "outerWidth": 186.0,
   "outerHeight": 273.0
+ },
+ "guides": {
+  "palmPatch": {
+   "x": 75.0,
+   "y": 151.0,
+   "w": 50.0,
+   "h": 62.0,
+   "r": 16.0,
+   "note": "pale rounded rectangle the palm must hide; ignore it as background"
+  },
+  "wristTicks": [
+   [
+    [
+     38.0,
+     233.0
+    ],
+    [
+     50.0,
+     233.0
+    ]
+   ],
+   [
+    [
+     160.0,
+     233.0
+    ],
+    [
+     172.0,
+     233.0
+    ]
+   ]
+  ]
  },
  "markers": [
   {

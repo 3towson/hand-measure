@@ -38,7 +38,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     let palmUp: Bool
 
     @Published var points: [CGPoint] = []          // 21 hand points in view coordinates
-    @Published var message = "เล็งกล้องไปที่มือ"
+    @Published var message = "วางมือให้อยู่ในกรอบ แล้วถือมือถือเหนือมือ 30–35 ซม."
     @Published var tilt: Double = 0
     @Published var zone: Zone? = nil
     @Published var counts: [Zone: Int] = [:]
@@ -166,7 +166,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             points = []
             handReady = false
             zone = nil
-            message = scanning ? "ไม่เห็นมือ ให้เห็นทั้งมือและข้อมือ" : "เล็งกล้องไปที่มือ ให้เห็นทั้งมือและข้อมือ"
+            message = scanning ? "ไม่เห็นมือ ให้เห็นทั้งมือและข้อมือ" : "วางมือให้อยู่ในกรอบ ให้เห็นทั้งมือและข้อมือ"
             return
         }
         let vs = viewportSize

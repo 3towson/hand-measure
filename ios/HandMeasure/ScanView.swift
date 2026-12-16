@@ -37,6 +37,61 @@ struct HandOverlay: View {
     }
 }
 
+/// Where to put the hand before a scan, like the face outline of a face scan: a right hand with the fingers toward the
+/// top of the screen (thumb on the right when palm-up, on the left when palm-down), the wrist and a short stretch of
+/// forearm below, sized for a phone held 30–35 cm above an average hand. Outside the outline is dimmed. Dashed white
+/// until the hand is ready, then solid green. Hand sizes differ, so the hand only has to sit inside it, not fill it.
+struct HandGuide: View {
+    let palmUp: Bool
+    let ready: Bool
+
+    /// Fingers as (base x, base y, angle in degrees toward the thumb side, length, width), in hand lengths, with the
+    /// wrist crease centre at (0, 0) and y growing down the screen; palm-up right hand (thumb at +x).
+    static let fingers: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+        (0.155, -0.54, 7, 0.38, 0.095),     // index
+        (0.050, -0.57, 1, 0.43, 0.100),     // middle: tip one hand length above the crease
+        (-0.055, -0.555, -5, 0.40, 0.095),  // ring
+        (-0.160, -0.51, -12, 0.32, 0.085),  // little
+        (0.170, -0.20, 50, 0.36, 0.110),    // thumb
+    ]
+
+    static func outline(in size: CGSize, mirrored: Bool) -> CGPath {
+        // the outline spans x -0.27 ... 0.50 hand lengths; fit it to the screen and keep the fingertips below the HUD
+        let L = min(size.height * 0.43, size.width * 0.92 / 0.77)
+        let s: CGFloat = mirrored ? -1 : 1
+        let base = CGAffineTransform(translationX: size.width / 2 - s * 0.115 * L, y: size.height * 0.21 + L)
+            .scaledBy(x: s * L, y: L)
+        var t = base
+        var shape = CGPath(roundedRect: CGRect(x: -0.225, y: -0.58, width: 0.45, height: 0.56),
+                           cornerWidth: 0.1, cornerHeight: 0.1, transform: &t)                  // palm
+        t = base
+        shape = shape.union(CGPath(roundedRect: CGRect(x: -0.165, y: -0.12, width: 0.33, height: 0.47),
+                                   cornerWidth: 0.04, cornerHeight: 0.04, transform: &t))        // wrist and forearm
+        for (x, y, deg, len, w) in fingers {
+            var ft = CGAffineTransform(rotationAngle: deg * .pi / 180)
+                .concatenating(CGAffineTransform(translationX: x, y: y))
+                .concatenating(base)
+            let finger = CGPath(roundedRect: CGRect(x: -w / 2, y: -len, width: w, height: len + 0.08),
+                                cornerWidth: w * 0.49, cornerHeight: w * 0.49, transform: &ft)
+            shape = shape.union(finger)
+        }
+        return shape
+    }
+
+    var body: some View {
+        Canvas { ctx, size in
+            let hand = Path(HandGuide.outline(in: size, mirrored: !palmUp))
+            var dim = Path(CGRect(origin: .zero, size: size))
+            dim.addPath(hand)
+            ctx.fill(dim, with: .color(.black.opacity(0.35)), style: FillStyle(eoFill: true))
+            ctx.stroke(hand, with: .color(ready ? .green : .white),
+                       style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round, dash: ready ? [] : [12, 9]))
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 struct ScanView: View {
     @StateObject private var model: ScanModel
     @Environment(\.dismiss) private var dismiss
@@ -54,6 +109,10 @@ struct ScanView: View {
                         .onAppear { model.viewportSize = geo.size }
                         .onChange(of: geo.size) { _, s in model.viewportSize = s }
                 })
+            HandGuide(palmUp: model.palmUp, ready: model.handReady)
+                .ignoresSafeArea()
+                .opacity(model.scanning ? 0 : 1)          // the hand moves on screen while tilting: no outline then
+                .animation(.easeInOut(duration: 0.4), value: model.scanning)
             HandOverlay(points: model.points).ignoresSafeArea()
             VStack(spacing: 10) {
                 hud
