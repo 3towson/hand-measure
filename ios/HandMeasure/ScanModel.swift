@@ -38,7 +38,12 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     let palmUp: Bool
 
     @Published var points: [CGPoint] = []          // 21 hand points in view coordinates
-    @Published var message = "วางมือให้อยู่ในกรอบ แล้วถือมือถือเหนือมือ 30–35 ซม."
+    @Published var template: [CGPoint]? = nil      // the user's 21 hand points when "ถ่ายกรอบมือ" was pressed
+    @Published var templateEdge: [CGPoint]? = nil  // the hand's own edge then (view coordinates), when Vision found it
+    @Published var makingTemplate = false          // "ถ่ายกรอบมือ" pressed, waiting for a frame to make it from
+    @Published var handFits = false                // the hand on screen matches the outline in size and place
+    @Published var canCapture = false              // hand ready and the phone straight above it
+    @Published var message = "วางมือบนโต๊ะ ถือมือถือตรงเหนือมือ 30–35 ซม. แล้วกด ถ่ายกรอบมือ"
     @Published var tilt: Double = 0
     @Published var zone: Zone? = nil
     @Published var counts: [Zone: Int] = [:]
@@ -99,8 +104,23 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
 
     // MARK: scan control
 
+    /// Make the outline for this scan from the hand as it lies now: the next frame with the hand ready is used
+    /// (the hand's edge takes Vision a moment, so it is found on the Vision queue, not here).
+    func captureTemplate() {
+        guard canCapture, !makingTemplate else { return }
+        makingTemplate = true
+        message = "ถือนิ่ง ๆ กำลังทำกรอบมือ…"
+    }
+
+    func clearTemplate() {
+        template = nil
+        templateEdge = nil
+        makingTemplate = false
+        handFits = false
+    }
+
     func start() {
-        guard !scanning else { return }
+        guard !scanning, template != nil else { return }
         do { writer = try ScanWriter() } catch { message = "บันทึกไฟล์ไม่ได้: \(error.localizedDescription)"; return }
         counts = [:]
         saved = 0
@@ -137,11 +157,13 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         let image = frame.capturedImage
         let W = CGFloat(CVPixelBufferGetWidth(image)), H = CGFloat(CVPixelBufferGetHeight(image))
         let display = frame.displayTransform(for: .portrait, viewportSize: viewportSize)
+        let wantEdge = makingTemplate
         visionQueue.async { [weak self] in
             let hand = ScanModel.detectHand(image, W, H)
+            let edge: [CGPoint]? = wantEdge ? hand.flatMap({ ScanModel.handEdge(image, W, H, $0) }) : nil
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                self.handle(frame: frame, hand: hand, W: W, H: H, display: display)
+                self.handle(frame: frame, hand: hand, edge: edge, triedEdge: wantEdge && hand != nil, W: W, H: H, display: display)
                 self.busy = false
             }
         }
@@ -161,19 +183,164 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         return out
     }
 
-    private func handle(frame: ARFrame, hand: [CGPoint]?, W: CGFloat, H: CGFloat, display: CGAffineTransform) {
+    /// The hand's own edge in image pixels, for the outline: Vision's subject cut-out (iOS 17) for the subject under
+    /// the palm, kept to the area around the tracked points (palm, fingers within 0.9 finger widths of their bones,
+    /// wrist and forearm) so a sheet of paper or the table can never join it, then the boundary of that area, traced
+    /// on a grid about 640 cells wide and smoothed. nil when the cut-out misses part of the fingers: the outline is
+    /// then drawn from the points alone.
+    static func handEdge(_ buffer: CVPixelBuffer, _ W: CGFloat, _ H: CGFloat, _ hand: [CGPoint]) -> [CGPoint]? {
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:])
+        guard (try? handler.perform([request])) != nil, let obs = request.results?.first else { return nil }
+        var centre = CGPoint.zero
+        for i in [0, 5, 9, 13, 17] { centre.x += hand[i].x / 5; centre.y += hand[i].y / 5 }
+        // instanceMask: a small map of subject numbers, 0 = background
+        guard let label = withMask(obs.instanceMask, { at, _ in Int(at(centre.x / W, centre.y / H)) }), label > 0,
+              let mask = try? obs.generateScaledMaskForImage(forInstances: IndexSet(integer: label), from: handler)
+        else { return nil }
+
+        let g = max(1, W / 640), gw = Int(W / g), gh = Int(H / g)       // grid step in image pixels, grid size
+        let q = hand.map { CGPoint(x: $0.x / g, y: $0.y / g) }            // hand points in grid cells
+        let span = hypot(q[5].x - q[17].x, q[5].y - q[17].y), fw = span / 3.3
+        let ax = CGPoint(x: q[0].x - q[9].x, y: q[0].y - q[9].y), axLen = max(1, hypot(ax.x, ax.y))
+        let palm = [0, 1, 5, 9, 13, 17].map { q[$0] }
+        var fingerBones: [(CGPoint, CGPoint)] = [], bones: [(CGPoint, CGPoint)] = []
+        for chain in [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]] {
+            for k in 0..<(chain.count - 1) { fingerBones.append((q[chain[k]], q[chain[k + 1]])) }
+        }
+        bones = fingerBones
+        for k in 0..<palm.count { bones.append((palm[k], palm[(k + 1) % palm.count])) }
+        func segDist(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
+            let abx = b.x - a.x, aby = b.y - a.y, l2 = abx * abx + aby * aby
+            let t = l2 > 0 ? max(0, min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / l2)) : 0
+            return hypot(p.x - a.x - t * abx, p.y - a.y - t * aby)
+        }
+        func inPalm(_ p: CGPoint) -> Bool {
+            var c = false, j = palm.count - 1
+            for i in 0..<palm.count {
+                let a = palm[i], b = palm[j]
+                if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { c.toggle() }
+                j = i
+            }
+            return c
+        }
+        func near(_ p: CGPoint) -> Bool {
+            if inPalm(p) { return true }
+            let rx = p.x - q[0].x, ry = p.y - q[0].y
+            let along = (rx * ax.x + ry * ax.y) / axLen, across = abs(rx * ax.y - ry * ax.x) / axLen
+            if along > -0.2 * axLen && along < 3 * axLen && across < 0.75 * span { return true }   // wrist and forearm
+            return bones.contains { segDist(p, $0.0, $0.1) < 0.9 * fw }
+        }
+
+        var keep = [Bool](repeating: false, count: gw * gh)
+        let coverage: Int? = withMask(mask) { at, full in
+            for y in 0..<gh {
+                for x in 0..<gw {
+                    let c = CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5)
+                    if at(c.x * g / W, c.y * g / H) > 0.5 * full { keep[y * gw + x] = near(c) }
+                }
+            }
+            var hit = 0
+            for (a, b) in fingerBones {
+                for k in 0..<6 {
+                    let t = (CGFloat(k) + 0.5) / 6
+                    if at((a.x + (b.x - a.x) * t) * g / W, (a.y + (b.y - a.y) * t) * g / H) > 0.5 * full { hit += 1 }
+                }
+            }
+            return hit * 100 / (fingerBones.count * 6)
+        }
+        guard let cov = coverage, cov >= 85 else { return nil }
+
+        // the part joined to the palm centre
+        let cx = Int(centre.x / g), cy = Int(centre.y / g)
+        guard cx >= 0, cy >= 0, cx < gw, cy < gh, keep[cy * gw + cx] else { return nil }
+        var region = [Bool](repeating: false, count: gw * gh)
+        var stack = [cy * gw + cx]
+        region[cy * gw + cx] = true
+        let steps = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+        while let o = stack.popLast() {
+            let x = o % gw, y = o / gw
+            for (dx, dy) in steps {
+                let nx = x + dx, ny = y + dy
+                guard nx >= 0, ny >= 0, nx < gw, ny < gh else { continue }
+                let n = ny * gw + nx
+                if keep[n] && !region[n] { region[n] = true; stack.append(n) }
+            }
+        }
+
+        // its boundary: Moore-neighbour tracing from the first cell in reading order, until the first step repeats
+        guard let first = region.firstIndex(of: true) else { return nil }
+        let ring = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]   // clockwise on screen
+        func inside(_ x: Int, _ y: Int) -> Bool { x >= 0 && y >= 0 && x < gw && y < gh && region[y * gw + x] }
+        let start = (first % gw, first / gw)
+        var cur = start, back = 4                                 // the cell west of the start is outside
+        var second: (Int, Int)? = nil
+        var cells = [start]
+        for _ in 0..<(4 * gw * gh) {
+            var next: (Int, Int)? = nil
+            for k in 1...8 {
+                let d = (back + k) % 8, n = (cur.0 + ring[d].0, cur.1 + ring[d].1)
+                guard inside(n.0, n.1) else { continue }
+                let b = (back + k - 1) % 8, bx = cur.0 + ring[b].0 - n.0, by = cur.1 + ring[b].1 - n.1
+                back = ring.firstIndex(where: { $0.0 == bx && $0.1 == by }) ?? 4   // last outside cell, seen from n
+                next = n
+                break
+            }
+            guard let n = next else { break }
+            if let s = second {
+                if cur == start && n == s { break }
+            } else {
+                second = n
+            }
+            cur = n
+            cells.append(n)
+        }
+        if cells.count > 1, let last = cells.last, last == start { cells.removeLast() }
+        guard cells.count >= 30 else { return nil }
+        let m = cells.count, r = 3
+        var out: [CGPoint] = []
+        for i in stride(from: 0, to: m, by: 2) {
+            var sx: CGFloat = 0, sy: CGFloat = 0
+            for k in -r...r { let c = cells[(i + k + m) % m]; sx += CGFloat(c.0); sy += CGFloat(c.1) }
+            out.append(CGPoint(x: (sx / CGFloat(2 * r + 1) + 0.5) * g, y: (sy / CGFloat(2 * r + 1) + 0.5) * g))
+        }
+        return out
+    }
+
+    /// Calls body with a sampler of a one-channel mask (8-bit or 32-bit float) at normalised image coordinates and
+    /// the value that means "fully in" (255 or 1). nil for other pixel formats.
+    static func withMask<T>(_ buf: CVPixelBuffer, _ body: ((CGFloat, CGFloat) -> Float, Float) -> T) -> T? {
+        let fmt = CVPixelBufferGetPixelFormatType(buf)
+        let is8 = fmt == kCVPixelFormatType_OneComponent8
+        guard is8 || fmt == kCVPixelFormatType_OneComponent32Float else { return nil }
+        CVPixelBufferLockBaseAddress(buf, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buf, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buf) else { return nil }
+        let w = CVPixelBufferGetWidth(buf), h = CVPixelBufferGetHeight(buf), bpr = CVPixelBufferGetBytesPerRow(buf)
+        return body({ u, v in
+            let x = min(w - 1, max(0, Int(u * CGFloat(w)))), y = min(h - 1, max(0, Int(v * CGFloat(h))))
+            let row = base.advanced(by: y * bpr)
+            return is8 ? Float(row.assumingMemoryBound(to: UInt8.self)[x]) : row.assumingMemoryBound(to: Float32.self)[x]
+        }, is8 ? 255 : 1)
+    }
+
+    private func handle(frame: ARFrame, hand: [CGPoint]?, edge: [CGPoint]?, triedEdge: Bool, W: CGFloat, H: CGFloat, display: CGAffineTransform) {
         guard let hand = hand else {
             points = []
             handReady = false
+            handFits = false
+            canCapture = false
             zone = nil
-            message = scanning ? "ไม่เห็นมือ ให้เห็นทั้งมือและข้อมือ" : "วางมือให้อยู่ในกรอบ ให้เห็นทั้งมือและข้อมือ"
+            message = scanning ? "ไม่เห็นมือ ให้เห็นทั้งมือและข้อมือ" :
+                (template == nil ? "วางมือบนโต๊ะ ให้เห็นทั้งมือและข้อมือ" : "วางมือให้อยู่ในกรอบ ให้เห็นทั้งมือและข้อมือ")
             return
         }
         let vs = viewportSize
-        points = hand.map { p in
+        func toView(_ p: CGPoint) -> CGPoint {
             let n = CGPoint(x: p.x / W, y: p.y / H).applying(display)
             return CGPoint(x: n.x * vs.width, y: n.y * vs.height)
         }
+        points = hand.map(toView)
         let margin: CGFloat = 0.01
         func inFrame(_ p: CGPoint) -> Bool { p.x > W * margin && p.x < W * (1 - margin) && p.y > H * margin && p.y < H * (1 - margin) }
         let inside = hand.allSatisfy(inFrame)
@@ -186,13 +353,26 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         tilt = guide?.tilt ?? 0
         zone = guide?.zone
         handReady = inside && wristInView && straight
+        canCapture = handReady && guide != nil && tilt < 8
+        if makingTemplate && triedEdge && canCapture {             // this frame was looked at for the hand's edge
+            template = points
+            templateEdge = edge?.map(toView)
+            makingTemplate = false
+        }
+        let outlineHint = template.flatMap { ScanModel.fitHint(ScanModel.fit(points, $0)) }
+        handFits = template != nil && outlineHint == nil
 
         if !scanning {
             if !inside { message = "ให้เห็นทั้งมือและข้อมือในจอ" }
             else if !wristInView { message = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ" }
             else if !straight { message = "เหยียดนิ้วให้ตรง แนบโต๊ะ" }
             else if guide == nil { message = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ" }
-            else { message = "พร้อมแล้ว กด เริ่มสแกน" }
+            else if template == nil {
+                if !canCapture { message = String(format: "ถือมือถือให้ตรงเหนือมือ (เอียงอยู่ %.0f°) แล้วกด ถ่ายกรอบมือ", tilt) }
+                else { message = makingTemplate ? "ถือนิ่ง ๆ กำลังทำกรอบมือ…" : "พร้อมแล้ว กด ถ่ายกรอบมือ" }
+            }
+            else if let hint = outlineHint { message = hint + " หรือกด ถ่ายใหม่" }
+            else { message = "มืออยู่ในกรอบแล้ว กด เริ่มสแกน" }
             return
         }
         guard inside else { message = "ให้เห็นทั้งมือและข้อมือในจอ"; return }
@@ -213,14 +393,36 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             }
         }
         if complete { finish(); return }
-        // next instruction: first zone that still needs frames
+        // next instruction: first zone that still needs frames, after a hint to keep the hand in the outline
         if let next = Zone.allCases.first(where: { (counts[$0] ?? 0) < $0.need }) {
-            if g.zoneRaw == next && g.tilt < next.minTilt {
-                message = next.hint + String(format: " (เอียงอีก %.0f°)", next.minTilt - g.tilt)
-            } else {
-                message = next.hint
-            }
+            var text = next.hint
+            if g.zoneRaw == next && g.tilt < next.minTilt { text += String(format: " (เอียงอีก %.0f°)", next.minTilt - g.tilt) }
+            message = outlineHint.map { $0 + "\n" + text } ?? text
         }
+    }
+
+    /// The hand on screen against the outline: size ratio (the spread of the hand points follows the phone's distance
+    /// from the hand) and how far the centre is off, in outline sizes. Tilting the phone 25° shortens the hand on
+    /// screen by up to about 10%, hence the tolerance of fitHint.
+    static func fit(_ live: [CGPoint], _ outline: [CGPoint]) -> (scale: CGFloat, offset: CGFloat) {
+        func d(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
+        func size(_ p: [CGPoint]) -> CGFloat { d(p[0], p[9]) + d(p[5], p[17]) }
+        func centre(_ p: [CGPoint]) -> CGPoint {
+            let ids = [0, 5, 9, 13, 17]
+            return CGPoint(x: ids.reduce(CGFloat(0)) { $0 + p[$1].x } / 5, y: ids.reduce(CGFloat(0)) { $0 + p[$1].y } / 5)
+        }
+        guard live.count == 21, outline.count == 21 else { return (1, 0) }
+        let s = size(outline)
+        guard s > 1 else { return (1, 0) }
+        return (size(live) / s, d(centre(live), centre(outline)) / s)
+    }
+
+    /// What to do so the hand fits the outline, or nil when it does.
+    static func fitHint(_ f: (scale: CGFloat, offset: CGFloat)) -> String? {
+        if f.scale > 1.15 { return "มือถือใกล้ไป ยกขึ้นอีกนิดให้มือพอดีกรอบ" }
+        if f.scale < 0.85 { return "มือถือไกลไป ลดลงอีกนิดให้มือพอดีกรอบ" }
+        if f.offset > 0.15 { return "เลื่อนมือถือให้มืออยู่ในกรอบ" }
+        return nil
     }
 
     struct Guide { let tilt: Double; let zone: Zone?; let zoneRaw: Zone }
