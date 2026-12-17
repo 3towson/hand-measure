@@ -4,6 +4,8 @@ Measures a right hand (hand length/width, each finger's length, width, thickness
 camera + LiDAR. Part of a student project; the owner is a Thai university student. **Reply in Thai, in plain words.**
 Setup and day-to-day steps for the owner: `docs/SETUP-notebook-TH.md`.
 Goal: the user's 3D hand holding 3D models of 4 mice in palm, claw and fingertip grips, with a fit score.
+**The two values that matter most and must be the most accurate (owner, 2026-12-17): hand length (middle fingertip to
+the first, palm-side wrist crease) and hand width.** Judge every change to scanning or measuring by these two first.
 Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is done.
 
 ## Layout (branch `main` is the working branch)
@@ -23,7 +25,7 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `tools/shift_wrist.py` | Copies a scan with the wrist landmark moved toward the knuckles (what dim light does) to check the crease search. |
 | `tools/stray_to_app.py`, `tools/scan_diag.py` | Convert a Stray Scanner folder to the app format (needs mediapipe 0.10.21, Python ≤ 3.12, ffmpeg); per-frame plane/height diagnosis. |
 | `mat/`, `tools/make_mat.py` | Printable A4 measuring mat for scans without LiDAR: 20 ArUco markers (ARUCO_MIP_36h12, 22 mm) around the border; a pale palm patch in the middle that the palm must hide (nothing printed may lie next to the fingers: their edges are measured) and wrist ticks at the sides; `mat/hm-mat-a4.json` holds each marker's corners and the guides in mm (x right, y down the page toward the wrist). Current layout: v2. Read with js-aruco2 using `maxHammingDistance` ≈ 5. Never change a printed layout without bumping its version. Plan: `docs/PLAN-TH.md`, task 1B. |
-| `ios/` | SwiftUI + ARKit (sceneDepth) + Vision hand pose. `ScanView.swift`: camera, `HandGuide` (the user's own hand outline, taken with "ถ่ายกรอบมือ" with the phone straight above the hand: the real edge from Vision's subject cut-out, `ScanModel.handEdge`, kept to the area around the 21 points, or capsules along the points when that fails; it stays on screen through the scan so the phone keeps its distance), skeleton overlay, HUD. `ScanModel.swift`: outline capture and fit check (`fit`/`fitHint`: hand size on screen within ±15% of the outline, guidance only, frames are saved either way), live guidance (5 zones with minimum tilts, lifted-hand check, wrist-in-view check), frame capture (a light tap per saved frame; why the other frames were not saved goes to `manifest.json` as `skipped`, which `test_engine.py` prints). Hand points are mapped to the screen with the camera view's own size (`CameraSCNView`). `ScanStore.swift`: saving and zipping scans. `ResultView.swift`: WKWebView loading engine.html via `hm://local/`. `project.yml` is XcodeGen. |
+| `ios/` | SwiftUI + ARKit (sceneDepth) + Vision hand pose. `ScanView.swift`: camera, `HandGuide` (the user's own hand outline, taken with "ถ่ายกรอบมือ" with the phone straight above the hand: the real edge from Vision's subject cut-out, `ScanModel.handEdge`, kept to the area around the 21 points, or capsules along the points when that fails; it stays on screen through the scan so the phone keeps its distance), skeleton overlay, HUD. `ScanModel.swift`: outline capture and fit check (`fit`/`fitHint`: hand size on screen within ±15% of the outline, guidance only, frames are saved either way), live guidance (lifted-hand, wrist-in-view and brightness checks; the zone the phone leans toward is still worked out but only "center", under 8°, is saved: 12 frames end the scan), frame capture (a light tap per saved frame; why the other frames were not saved goes to `manifest.json` as `skipped`, "zone: reason" → count, which `test_engine.py` prints). Buttons sit in one column at the bottom left: the owner holds the phone in the left hand. Hand points are mapped to the screen with the camera view's own size (`CameraSCNView`). `ScanStore.swift`: saving and zipping scans. `ResultView.swift`: WKWebView loading engine.html via `hm://local/`. `project.yml` is XcodeGen. |
 | `.github/workflows/ios.yml` | Builds an unsigned `HandMeasure.ipa` on macos-15 when `ios/**` changes; artifact `HandMeasure-ipa`. |
 | `scans/` | The owner's scans and tape values (`scans/tape.txt`: date, result key, mm). Git-ignored. |
 
@@ -54,6 +56,17 @@ deleted once both machines have switched to `main` (`git fetch origin`, `git swi
 
 ## State (2026-12-15)
 
+- Findings 2026-12-17 from 13 scans pulled off the iPhone (no absolute values here: public repo):
+  - Light decides the wrist crease: palm brightness (camera luminance, 0-255) 138 → crease in 4 of 23 frames and no
+    hand length; 154 and up → most frames. The app now warns below 150, turns the torch on at start, skips dark frames.
+  - Tilt biases the two key values: against the <10° frames of the same scan, crease length is about 2.6 mm shorter in
+    frames tilted over 20°, and hand width about 1.2 mm wider in frames tilted 10° and more.
+  - Little-finger zone: 0 frames in 5 of the 6 latest scans (zones recomputed from the poses), thumb zone always full.
+    Cause not known. Owner's decision: take what measures best, so the app now saves straight-down frames only and
+    `summarize` takes hand length and width from frames under 10° when there are 5 or more (on the 13 scans: other
+    values unchanged, width about 0.5 mm lower on average, scan-to-scan spread about the same).
+  - Recent scans (from 2026-12-15, good light) agree on hand length within about 1.5 mm. Accuracy against tape is not
+    checked on this machine: the tape values are in `scans/tape.txt` on the other machine.
 - Mat (2026-12-17, simulated scan only): read in 15/15 frames, camera position within 0.06–0.94 mm of the truth,
   table plane within 0.13° and 0.2 mm of LiDAR. Not yet tried on a photo of the printed mat.
 - Works: Vision tracking + live guidance; crease detection on palm-up scans; width-based circumference

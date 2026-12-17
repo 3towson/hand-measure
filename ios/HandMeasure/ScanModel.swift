@@ -4,33 +4,12 @@ import Vision
 import AVFoundation
 import SwiftUI
 
-/// Where the phone is, seen from the hand. Thickness needs views from the thumb side and the little-finger side.
-enum Zone: Int, CaseIterable, Identifiable {
+/// Where the phone is, seen from the hand. Only frames from straight above (center, under 8°) are saved since
+/// 2026-12-17: on the owner's scans, tilted frames made hand length shorter and hand width wider (CLAUDE.md), and
+/// the little-finger side could hardly be reached. The other zones are kept to report where skipped frames were.
+enum Zone: Int {
     case center, thumb, little, fingers, wrist
-    var id: Int { rawValue }
-    var title: String {
-        switch self {
-        case .center: return "ตรงกลาง"
-        case .thumb: return "ฝั่งนิ้วโป้ง"
-        case .little: return "ฝั่งนิ้วก้อย"
-        case .fingers: return "ฝั่งปลายนิ้ว"
-        case .wrist: return "ฝั่งข้อมือ"
-        }
-    }
-    /// Frames wanted before the scan counts as complete, and the most kept.
-    var need: Int { switch self { case .center: return 4; case .thumb, .little: return 5; case .fingers, .wrist: return 2 } }
-    var cap: Int { switch self { case .center: return 8; case .thumb, .little: return 12; case .fingers, .wrist: return 5 } }
-    /// Smallest camera tilt (degrees) that counts for this zone.
-    var minTilt: Double { switch self { case .center: return 0; case .thumb, .little: return 18; case .fingers, .wrist: return 12 } }
-    var hint: String {
-        switch self {
-        case .center: return "ถือมือถือตรงเหนือมือ ห่างราว 30 ซม."
-        case .thumb: return "เลื่อนมือถือไปทางนิ้วโป้ง แล้วหันกล้องกลับมาที่มือ"
-        case .little: return "เลื่อนมือถือไปทางนิ้วก้อย แล้วหันกล้องกลับมาที่มือ"
-        case .fingers: return "เลื่อนมือถือไปทางปลายนิ้ว แล้วหันกล้องกลับมาที่มือ"
-        case .wrist: return "เลื่อนมือถือไปทางข้อมือ แล้วหันกล้องกลับมาที่มือ"
-        }
-    }
+    var key: String { ["center", "thumb", "little", "fingers", "wrist"][rawValue] }   // for manifest.json
 }
 
 final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
@@ -45,9 +24,8 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     @Published var canCapture = false              // hand ready and the phone straight above it
     @Published var message = "วางมือบนโต๊ะ ถือมือถือตรงเหนือมือ 30–35 ซม. แล้วกด ถ่ายกรอบมือ"
     @Published var tilt: Double = 0
-    @Published var zone: Zone? = nil
-    @Published var counts: [Zone: Int] = [:]
     @Published var saved = 0
+    static let straightFrames = 12                 // frames from straight above that make a scan
     @Published var scanning = false
     @Published var handReady = false
     @Published var finishedURL: URL? = nil
@@ -55,8 +33,14 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     @Published var supported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
 
     var viewportSize: CGSize = .zero
-    /// Why looked-at frames were not saved during the scan (reason → count), written to manifest.json as "skipped".
+    /// Why looked-at frames were not saved during the scan, as "zone: reason" → count, written to manifest.json as
+    /// "skipped". The zone is where the phone was in the last frame with the table found (for "no hand" too).
     private var skipped: [String: Int] = [:]
+    private var lastZone: Zone = .center
+    /// Palm brightness (0-255, camera luminance around the palm centre) below which the wrist crease is lost: on the
+    /// owner's scans the crease was found in 4 of 23 frames at 138 and in most frames from 154 up.
+    static let minBrightness = 150.0
+    private var brightness: Double? = nil
     private let tick = UIImpactFeedbackGenerator(style: .light)   // a light tap for every saved frame
     private var busy = false
     private var lastTime: TimeInterval = 0
@@ -125,12 +109,12 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     func start() {
         guard !scanning, template != nil else { return }
         do { writer = try ScanWriter() } catch { message = "บันทึกไฟล์ไม่ได้: \(error.localizedDescription)"; return }
-        counts = [:]
+        if let b = brightness, b < ScanModel.minBrightness, !torchOn { setTorch(true) }   // too dark for the crease
         saved = 0
         skipped = [:]
         tick.prepare()
         scanning = true
-        message = Zone.center.hint
+        message = "ถือมือถือนิ่ง ๆ ตรงเหนือมือ ให้มืออยู่ในกรอบ"
     }
 
     func cancel() {
@@ -150,7 +134,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         }
     }
 
-    var complete: Bool { Zone.allCases.allSatisfy { (counts[$0] ?? 0) >= $0.need } }
+    var complete: Bool { saved >= ScanModel.straightFrames }
 
     // MARK: per frame
 
@@ -166,8 +150,10 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         visionQueue.async { [weak self] in
             let hand = ScanModel.detectHand(image, W, H)
             let edge: [CGPoint]? = wantEdge ? hand.flatMap({ ScanModel.handEdge(image, W, H, $0) }) : nil
+            let light = hand.flatMap { ScanModel.palmBrightness(image, $0) }
             DispatchQueue.main.async {
                 guard let self = self else { return }
+                self.brightness = light
                 self.handle(frame: frame, hand: hand, edge: edge, triedEdge: wantEdge && hand != nil, W: W, H: H, display: display)
                 self.busy = false
             }
@@ -312,6 +298,26 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         return out
     }
 
+    /// Mean brightness (0-255) of the camera image in an 80-pixel square at the palm centre, from the luminance plane.
+    static func palmBrightness(_ buffer: CVPixelBuffer, _ hand: [CGPoint]) -> Double? {
+        guard CVPixelBufferGetPlaneCount(buffer) >= 1 else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return nil }
+        let w = CVPixelBufferGetWidthOfPlane(buffer, 0), h = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        let bpr = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let W = CGFloat(CVPixelBufferGetWidth(buffer)), H = CGFloat(CVPixelBufferGetHeight(buffer))
+        var cx: CGFloat = 0, cy: CGFloat = 0
+        for i in [0, 5, 9, 13, 17] { cx += hand[i].x / 5; cy += hand[i].y / 5 }
+        let px = Int(cx / W * CGFloat(w)), py = Int(cy / H * CGFloat(h))
+        let luma = base.assumingMemoryBound(to: UInt8.self)
+        var sum = 0, n = 0
+        for y in stride(from: max(0, py - 40), to: min(h, py + 40), by: 4) {
+            for x in stride(from: max(0, px - 40), to: min(w, px + 40), by: 4) { sum += Int(luma[y * bpr + x]); n += 1 }
+        }
+        return n > 0 ? Double(sum) / Double(n) : nil
+    }
+
     /// Calls body with a sampler of a one-channel mask (8-bit or 32-bit float) at normalised image coordinates and
     /// the value that means "fully in" (255 or 1). nil for other pixel formats.
     static func withMask<T>(_ buf: CVPixelBuffer, _ body: ((CGFloat, CGFloat) -> Float, Float) -> T) -> T? {
@@ -335,7 +341,6 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             handReady = false
             handFits = false
             canCapture = false
-            zone = nil
             skip("no hand")
             message = scanning ? "ไม่เห็นมือ ให้เห็นทั้งมือและข้อมือ" :
                 (template == nil ? "วางมือบนโต๊ะ ให้เห็นทั้งมือและข้อมือ" : "วางมือให้อยู่ในกรอบ ให้เห็นทั้งมือและข้อมือ")
@@ -357,7 +362,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         let straight = ScanModel.bendDegrees(hand) <= 30
         let guide = guidance(frame: frame, hand: hand, W: W, H: H)
         tilt = guide?.tilt ?? 0
-        zone = guide?.zone
+        if let g = guide { lastZone = g.zone }
         handReady = inside && wristInView && straight
         canCapture = handReady && guide != nil && tilt < 8
         if makingTemplate && triedEdge && canCapture {             // this frame was looked at for the hand's edge
@@ -373,6 +378,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             else if !wristInView { message = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ" }
             else if !straight { message = "เหยียดนิ้วให้ตรง แนบโต๊ะ" }
             else if guide == nil { message = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ" }
+            else if let b = brightness, b < ScanModel.minBrightness, !torchOn { message = "มืดไป รอยพับข้อมือจะไม่ชัด กดปุ่ม ไฟฉาย หรือเปิดไฟห้อง" }
             else if template == nil {
                 if !canCapture { message = String(format: "ถือมือถือให้ตรงเหนือมือ (เอียงอยู่ %.0f°) แล้วกด ถ่ายกรอบมือ", tilt) }
                 else { message = makingTemplate ? "ถือนิ่ง ๆ กำลังทำกรอบมือ…" : "พร้อมแล้ว กด ถ่ายกรอบมือ" }
@@ -384,6 +390,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         guard inside else { skip("hand out of view"); message = "ให้เห็นทั้งมือและข้อมือในจอ"; return }
         guard wristInView else { skip("wrist out of view"); message = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ"; return }
         guard straight else { skip("fingers bent"); message = "เหยียดนิ้วให้ตรง และให้มือนิ่ง"; return }
+        if let b = brightness, b < ScanModel.minBrightness { skip("too dark"); message = "มืดไป เปิดไฟฉายหรือไฟห้องให้สว่างขึ้น"; return }
         guard case .normal = frame.camera.trackingState else { skip("phone moving fast"); message = "ขยับมือถือช้าลง"; return }
         guard let g = guide else { skip("no table"); message = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ"; return }
         if let lift = palmHeight(frame: frame, hand: hand, W: W, H: H), lift > 0.06 {
@@ -392,28 +399,23 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             return
         }
 
-        if let z = g.zone {
-            if (counts[z] ?? 0) >= z.cap { skip("zone full") }
-            else if let w = writer, w.inFlight < 2, frame.timestamp - lastSaveTime > 0.25, w.add(frame: frame, hand: hand) {
-                counts[z, default: 0] += 1
-                saved += 1
-                lastSaveTime = frame.timestamp
-                tick.impactOccurred()
-            }
-        } else {
-            skip("tilt between zones")
+        // only frames from straight above the hand
+        guard g.zone == .center else {
+            skip("tilted")
+            message = String(format: "ถือมือถือให้ตรงเหนือมือ ตอนนี้เอียง %.0f°", g.tilt)
+            return
+        }
+        if let w = writer, w.inFlight < 2, frame.timestamp - lastSaveTime > 0.25, w.add(frame: frame, hand: hand) {
+            saved += 1
+            lastSaveTime = frame.timestamp
+            tick.impactOccurred()
         }
         if complete { finish(); return }
-        // next instruction: first zone that still needs frames, after a hint to keep the hand in the outline
-        if let next = Zone.allCases.first(where: { (counts[$0] ?? 0) < $0.need }) {
-            var text = next.hint
-            if g.zoneRaw == next && g.tilt < next.minTilt { text += String(format: " (เอียงอีก %.0f°)", next.minTilt - g.tilt) }
-            message = outlineHint.map { $0 + "\n" + text } ?? text
-        }
+        message = outlineHint ?? "ถือนิ่ง ๆ ไว้ ตรงเหนือมือ"
     }
 
     private func skip(_ reason: String) {
-        if scanning { skipped[reason, default: 0] += 1 }
+        if scanning { skipped[lastZone.key + ": " + reason, default: 0] += 1 }
     }
 
     /// The hand on screen against the outline: size ratio (the spread of the hand points follows the phone's distance
@@ -440,7 +442,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         return nil
     }
 
-    struct Guide { let tilt: Double; let zone: Zone?; let zoneRaw: Zone }
+    struct Guide { let tilt: Double; let zone: Zone }
 
     /// Camera position relative to the hand on the table, from ARKit raycasts onto the table plane.
     private func guidance(frame: ARFrame, hand: [CGPoint], W: CGFloat, H: CGFloat) -> Guide? {
@@ -467,7 +469,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         u = simd_normalize(u)
         var s = simd_cross(up, u)
         if simd_dot(T - A, s) < 0 { s = -s }                  // s points to the thumb side
-        let raw: Zone
+        let raw: Zone                                         // the side the phone leans toward (center: under 8°)
         if tilt < 8 { raw = .center }
         else {
             let phi = Double(atan2(simd_dot(hvec, s), simd_dot(hvec, u))) * 180 / .pi
@@ -476,8 +478,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             else if phi < -45 && phi > -135 { raw = .little }
             else { raw = .wrist }
         }
-        let ok = raw == .center || tilt >= raw.minTilt
-        return Guide(tilt: tilt, zone: ok ? raw : nil, zoneRaw: raw)
+        return Guide(tilt: tilt, zone: raw)
     }
 
     /// Height (metres) of the palm surface above the table: depth at the palm centre against ARKit's estimate of

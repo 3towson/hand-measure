@@ -356,21 +356,25 @@ function fitFinger(frames, f) {
 const CIRC_K = 0.99;
 function summarize(results, up) {
   const out = {};
+  // Hand length and hand width, the two values that matter most, come only from frames looking nearly straight down
+  // when there are 5 or more: on the owner's scans, frames tilted over 20° gave a crease length about 2.6 mm shorter
+  // and frames tilted 10° or more a hand width about 1.2 mm wider than the straight frames of the same scan.
+  const straight = results.filter(r => r.tilt < 10), lwFrames = straight.length >= 5 ? straight : results;
   for (const [k] of METRICS) {
     if (/^(index|middle|ring|little|thumb)_(thickness|circ)$/.test(k)) continue;
-    const v = results.map(r => r.m[k]).filter(x => x != null && isFinite(x));
+    const v = (k === 'hand_length' || k === 'hand_width' ? lwFrames : results).map(r => r.m[k]).filter(x => x != null && isFinite(x));
     if (!v.length) { out[k] = null; continue; }
     const md = median(v), mad = median(v.map(x => Math.abs(x - md))) + 1e-6;
     const kept = v.filter(x => Math.abs(x - md) <= 3 * 1.4826 * mad + 0.5);
     out[k] = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
   }
-  const hc = results.map(r => r.m._hl_crease).filter(x => x != null && isFinite(x));
-  out._crease = {found: hc.length, of: results.length};
-  if (hc.length >= Math.max(3, 0.4 * results.length)) {
+  const hc = lwFrames.map(r => r.m._hl_crease).filter(x => x != null && isFinite(x));
+  out._crease = {found: hc.length, of: lwFrames.length};
+  if (hc.length >= Math.max(3, 0.4 * lwFrames.length)) {
     const md = median(hc), mad = median(hc.map(x => Math.abs(x - md))) + 1e-6, kept = hc.filter(x => Math.abs(x - md) <= 3 * 1.4826 * mad + 0.5);
     out.hand_length = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
     out._crease.used = true;
-    out._crease.off = median(results.map(r => r.m._crease_off).filter(x => x != null));
+    out._crease.off = median(lwFrames.map(r => r.m._crease_off).filter(x => x != null));
   } else if (up) {
     // palm-up without the crease: the tracker's wrist point can sit 2-3 cm up in the palm, so a length from it
     // looks fine but is too short. Keep it only for checking and show no hand length.

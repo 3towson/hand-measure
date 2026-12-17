@@ -148,26 +148,15 @@ struct ScanView: View {
             HStack(spacing: 6) {
                 Text(String(format: "เอียง %.0f°", model.tilt))
                 Text("·")
-                Text("เก็บแล้ว \(model.saved) เฟรม")
+                Text("เก็บแล้ว \(model.saved)/\(ScanModel.straightFrames) ภาพ")
                 Text("·")
                 Text(model.palmUp ? "หงายมือ" : "คว่ำมือ")
             }
             .font(.subheadline.monospacedDigit())
             .foregroundStyle(.white.opacity(0.85))
             if model.scanning {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 6)], spacing: 6) {
-                    ForEach(Zone.allCases) { z in
-                        let n = model.counts[z] ?? 0
-                        let done = n >= z.need
-                        Text("\(z.title) \(min(n, z.need))/\(z.need)")
-                            .font(.caption.weight(.semibold))
-                            .padding(.vertical, 6).padding(.horizontal, 8)
-                            .frame(maxWidth: .infinity)
-                            .background(done ? Color.green.opacity(0.85) : (model.zone == z ? Color.yellow.opacity(0.9) : Color.white.opacity(0.25)))
-                            .foregroundStyle(done || model.zone == z ? Color.black : Color.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-                }
+                ProgressView(value: Double(min(model.saved, ScanModel.straightFrames)), total: Double(ScanModel.straightFrames))
+                    .tint(.green)
             }
         }
         .padding(12)
@@ -176,13 +165,15 @@ struct ScanView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
+    /// One column at the bottom left, the main button lowest: the phone is held in the left hand while the right hand
+    /// is scanned, and the left thumb reaches this corner (a row across the screen put "เริ่มสแกน" out of its reach).
     private var controls: some View {
-        HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Button {
                 if model.scanning { model.cancel() }
                 dismiss()
             } label: {
-                Label("ปิด", systemImage: "xmark")
+                Label("ปิด", systemImage: "xmark").frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.bordered)
             .tint(.white)
@@ -190,11 +181,11 @@ struct ScanView: View {
             Button {
                 model.setTorch(!model.torchOn)
             } label: {
-                Image(systemName: model.torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                Label(model.torchOn ? "ปิดไฟ" : "ไฟฉาย", systemImage: model.torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.bordered)
             .tint(.white)
-            .accessibilityLabel(model.torchOn ? "ปิดไฟฉาย" : "เปิดไฟฉาย")
 
             if model.scanning {
                 Button {
@@ -216,7 +207,7 @@ struct ScanView: View {
                 Button {
                     model.clearTemplate()
                 } label: {
-                    Text("ถ่ายใหม่")
+                    Label("ถ่ายใหม่", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.bordered)
                 .tint(.white)
@@ -230,6 +221,8 @@ struct ScanView: View {
                 .disabled(!model.handReady || !model.handFits || !model.supported)
             }
         }
+        .frame(width: 150)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .controlSize(.large)
     }
 }
