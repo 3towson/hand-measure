@@ -92,6 +92,10 @@ def main(paths, mat=False):
                     break
                 time.sleep(1)
             print('==', rel)
+            man = json.load(open(os.path.join(scan, 'manifest.json'), encoding='utf-8'))
+            if man.get('skipped'):                  # app builds from 2026-12-17: why looked-at frames were not saved
+                print('   app skipped frames:', ', '.join(f'{k} {v}' for k, v in sorted(man['skipped'].items(), key=lambda x: -x[1])),
+                      f'| saved {len(man["frames"])}')
             if mat:
                 rows = pg.evaluate('() => window.__mat || null')
                 if rows is None:

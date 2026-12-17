@@ -55,6 +55,9 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     @Published var supported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
 
     var viewportSize: CGSize = .zero
+    /// Why looked-at frames were not saved during the scan (reason → count), written to manifest.json as "skipped".
+    private var skipped: [String: Int] = [:]
+    private let tick = UIImpactFeedbackGenerator(style: .light)   // a light tap for every saved frame
     private var busy = false
     private var lastTime: TimeInterval = 0
     private let visionQueue = DispatchQueue(label: "scan.vision", qos: .userInitiated)
@@ -124,6 +127,8 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         do { writer = try ScanWriter() } catch { message = "บันทึกไฟล์ไม่ได้: \(error.localizedDescription)"; return }
         counts = [:]
         saved = 0
+        skipped = [:]
+        tick.prepare()
         scanning = true
         message = Zone.center.hint
     }
@@ -138,7 +143,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         guard scanning, let w = writer else { return }
         scanning = false
         message = "กำลังบันทึก…"
-        w.finish(palmUp: palmUp) { [weak self] url in
+        w.finish(palmUp: palmUp, skipped: skipped) { [weak self] url in
             guard let self = self else { return }
             if let url = url { self.finishedURL = url } else { self.message = "ยังไม่มีเฟรมที่ใช้ได้ ลองสแกนใหม่" }
             self.writer = nil
@@ -331,6 +336,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             handFits = false
             canCapture = false
             zone = nil
+            skip("no hand")
             message = scanning ? "ไม่เห็นมือ ให้เห็นทั้งมือและข้อมือ" :
                 (template == nil ? "วางมือบนโต๊ะ ให้เห็นทั้งมือและข้อมือ" : "วางมือให้อยู่ในกรอบ ให้เห็นทั้งมือและข้อมือ")
             return
@@ -372,25 +378,30 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
                 else { message = makingTemplate ? "ถือนิ่ง ๆ กำลังทำกรอบมือ…" : "พร้อมแล้ว กด ถ่ายกรอบมือ" }
             }
             else if let hint = outlineHint { message = hint + " หรือกด ถ่ายใหม่" }
-            else { message = "มืออยู่ในกรอบแล้ว กด เริ่มสแกน" }
+            else { message = "มืออยู่ในกรอบแล้ว กด เริ่มสแกน" + (templateEdge == nil ? " (ตัดขอบมือไม่ได้ ใช้กรอบจากจุดมือ)" : "") }
             return
         }
-        guard inside else { message = "ให้เห็นทั้งมือและข้อมือในจอ"; return }
-        guard wristInView else { message = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ"; return }
-        guard straight else { message = "เหยียดนิ้วให้ตรง และให้มือนิ่ง"; return }
-        guard case .normal = frame.camera.trackingState else { message = "ขยับมือถือช้าลง"; return }
-        guard let g = guide else { message = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ"; return }
+        guard inside else { skip("hand out of view"); message = "ให้เห็นทั้งมือและข้อมือในจอ"; return }
+        guard wristInView else { skip("wrist out of view"); message = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ"; return }
+        guard straight else { skip("fingers bent"); message = "เหยียดนิ้วให้ตรง และให้มือนิ่ง"; return }
+        guard case .normal = frame.camera.trackingState else { skip("phone moving fast"); message = "ขยับมือถือช้าลง"; return }
+        guard let g = guide else { skip("no table"); message = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ"; return }
         if let lift = palmHeight(frame: frame, hand: hand, W: W, H: H), lift > 0.06 {
+            skip("hand lifted")
             message = String(format: "วางมือให้แนบโต๊ะ ตอนนี้มือลอยราว %.0f ซม. และอย่าพลิกมือระหว่างสแกน", Double(lift - 0.03) * 100)
             return
         }
 
-        if let z = g.zone, let w = writer, (counts[z] ?? 0) < z.cap, w.inFlight < 2, frame.timestamp - lastSaveTime > 0.25 {
-            if w.add(frame: frame, hand: hand) {
+        if let z = g.zone {
+            if (counts[z] ?? 0) >= z.cap { skip("zone full") }
+            else if let w = writer, w.inFlight < 2, frame.timestamp - lastSaveTime > 0.25, w.add(frame: frame, hand: hand) {
                 counts[z, default: 0] += 1
                 saved += 1
                 lastSaveTime = frame.timestamp
+                tick.impactOccurred()
             }
+        } else {
+            skip("tilt between zones")
         }
         if complete { finish(); return }
         // next instruction: first zone that still needs frames, after a hint to keep the hand in the outline
@@ -399,6 +410,10 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             if g.zoneRaw == next && g.tilt < next.minTilt { text += String(format: " (เอียงอีก %.0f°)", next.minTilt - g.tilt) }
             message = outlineHint.map { $0 + "\n" + text } ?? text
         }
+    }
+
+    private func skip(_ reason: String) {
+        if scanning { skipped[reason, default: 0] += 1 }
     }
 
     /// The hand on screen against the outline: size ratio (the spread of the hand points follows the phone's distance

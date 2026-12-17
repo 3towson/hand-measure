@@ -113,7 +113,7 @@ final class ScanWriter {
         return true
     }
 
-    func finish(palmUp: Bool, completion: @escaping (URL?) -> Void) {
+    func finish(palmUp: Bool, skipped: [String: Int], completion: @escaping (URL?) -> Void) {
         queue.async { [weak self] in
             guard let self = self else { return }
             let manifest: [String: Any] = [
@@ -123,6 +123,7 @@ final class ScanWriter {
                 "image": ["w": self.imageW, "h": self.imageH],
                 "depth": ["w": self.depthW, "h": self.depthH, "unit": "m"],
                 "frames": self.entries,
+                "skipped": skipped,
             ]
             var ok = false
             if !self.entries.isEmpty, let data = try? JSONSerialization.data(withJSONObject: manifest, options: []) {

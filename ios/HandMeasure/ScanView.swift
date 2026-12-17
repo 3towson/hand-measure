@@ -2,18 +2,31 @@ import SwiftUI
 import ARKit
 import SceneKit
 
+/// The camera view itself reports its size: hand points are mapped into exactly the area the camera image fills,
+/// edge to edge like the overlays. (Measured with a GeometryReader in a background before, which most likely left out
+/// the safe areas: the outline came out smaller than the hand on screen.)
+final class CameraSCNView: ARSCNView {
+    var onSize: ((CGSize) -> Void)?
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onSize?(bounds.size)
+    }
+}
+
 /// Camera feed of the shared ARSession.
 struct ARCameraView: UIViewRepresentable {
     let session: ARSession
-    func makeUIView(context: Context) -> ARSCNView {
-        let v = ARSCNView(frame: .zero)
+    let onSize: (CGSize) -> Void
+    func makeUIView(context: Context) -> CameraSCNView {
+        let v = CameraSCNView(frame: .zero)
         v.session = session
         v.scene = SCNScene()
         v.automaticallyUpdatesLighting = false
         v.rendersCameraGrain = false
+        v.onSize = onSize
         return v
     }
-    func updateUIView(_ uiView: ARSCNView, context: Context) {}
+    func updateUIView(_ uiView: CameraSCNView, context: Context) { uiView.onSize = onSize }
 }
 
 /// Hand skeleton drawn over the camera.
@@ -105,13 +118,8 @@ struct ScanView: View {
 
     var body: some View {
         ZStack {
-            ARCameraView(session: model.session)
+            ARCameraView(session: model.session) { size in model.viewportSize = size }
                 .ignoresSafeArea()
-                .background(GeometryReader { geo in
-                    Color.clear
-                        .onAppear { model.viewportSize = geo.size }
-                        .onChange(of: geo.size) { _, s in model.viewportSize = s }
-                })
             HandGuide(points: model.template, edge: model.templateEdge, fits: model.handFits, dim: !model.scanning)
                 .ignoresSafeArea()
             HandOverlay(points: model.points).ignoresSafeArea()
