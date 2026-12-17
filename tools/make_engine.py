@@ -2,14 +2,17 @@
 
     python tools/make_engine.py
 
-Run it after every change to a file in web/. It puts together, without changing them:
+Run it after every change to a file in web/ or mat/. It puts together, without changing them:
   web/style.css       the page style (the same as the web page's)
   index.html          only its result section, <section id="out"> ... </section>
+  web/vendor/js-aruco2/cv.js, aruco.js   ArUco marker reader (js-aruco2 2.0.0 from npm, MIT, unchanged)
   web/measure.js      the measuring code shared with the web page
+  mat/hm-mat-a4.json  the printed mat's layout, as the constant MAT
+  web/mat.js          finds the mat in a frame: table plane and camera position
   web/engine_main.js  reads a scan saved by the app and posts the result to Swift
 The app loads this single file from its bundle (ResultView.swift), so the files are copied in, not linked.
 """
-import os
+import json, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DST = os.path.join(ROOT, 'ios', 'HandMeasure', 'Engine', 'engine.html')
@@ -37,6 +40,8 @@ def result_section(html):
 
 css, out_html = read('web', 'style.css'), result_section(read('index.html'))
 js, main = read('web', 'measure.js'), read('web', 'engine_main.js')
+aruco = read('web', 'vendor', 'js-aruco2', 'cv.js').rstrip() + '\n' + read('web', 'vendor', 'js-aruco2', 'aruco.js').rstrip()
+mat = 'const MAT = ' + json.dumps(json.loads(read('mat', 'hm-mat-a4.json')), separators=(',', ':')) + ';\n' + read('web', 'mat.js')
 page = f'''<!DOCTYPE html>
 <html lang="th">
 <head>
@@ -54,8 +59,13 @@ page = f'''<!DOCTYPE html>
 {out_html}
 </main>
 <script>
+{aruco}
+</script>
+<script>
 {{
 {js.rstrip()}
+
+{mat.rstrip()}
 
 {main.rstrip()}
 }}

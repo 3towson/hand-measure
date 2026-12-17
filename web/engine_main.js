@@ -1,6 +1,36 @@
 // ------------------------------------------------------------------ main flow (data captured by the iPhone app)
 let lastText = '';
 const native = m => { try { window.webkit.messageHandlers.hm.postMessage(m); } catch (e) {} };
+// tools/test_engine.py --mat (page address with ?mat): find the printed mat in every frame and compare it with LiDAR's
+// table plane and with the app's camera pose (where the mat centre lands in the world, which stays put if both are
+// right). Only for checking: the measurement does not use the mat yet. Results in window.__mat.
+async function checkMat(man, grab, bin, g) {
+  const W = man.image.w, H = man.image.h, dw = man.depth.w, dh = man.depth.h, rows = [];
+  for (let n = 0; n < man.frames.length; n++) {
+    const fr = man.frames[n], K = fr.K, row = {k: n};
+    say(`หาแผ่นวัด ${n + 1}/${man.frames.length}`, 0.05 * n / man.frames.length);
+    await grab(fr);
+    const mp = matPose(g.getImageData(0, 0, W, H).data, W, H, K, MAT);
+    rows.push(row);
+    if (!mp) continue;
+    const ctr = matToCam(mp.R, mp.t, [MAT.paper.w / 2, MAT.paper.h / 2]);
+    Object.assign(row, {ids: mp.ids.length, rms: mp.rms, h: mp.plane.d, cam: mp.cam});
+    const dm = new Float32Array(await bin(fr.depth)), cf = fr.conf ? new Uint8Array(await bin(fr.conf)) : null, pts = [];
+    for (let i = 0; i < dh; i += 2) for (let j = 0; j < dw; j += 2) {
+      const Z = dm[i * dw + j] * 1000;
+      if (!(Z > 100 && Z < 1500) || (cf && cf[i * dw + j] < 2)) continue;
+      const u = (j + 0.5) * W / dw - 0.5, v = (i + 0.5) * H / dh - 0.5;
+      pts.push([(u - K[2]) / K[0] * Z, (v - K[3]) / K[1] * Z, Z]);
+    }
+    const pl = fitPlane(pts);                                  // LiDAR: the main plane of the whole depth map
+    if (pl) Object.assign(row, {hl: pl.d, ang: Math.acos(Math.min(1, dot(pl.n, mp.plane.n))) * 180 / Math.PI, dz: dot(pl.n, ctr) + pl.d});
+    if (fr.pose) {                                             // ARKit camera: x right, y up, z back, metres
+      const p = fr.pose, a = [ctr[0], -ctr[1], -ctr[2]].map(v => v / 1000);
+      row.world = [0, 1, 2].map(i => (p[i] * a[0] + p[4 + i] * a[1] + p[8 + i] * a[2] + p[12 + i]) * 1000);
+    }
+  }
+  window.__mat = rows;
+}
 async function runScan(base) {
   base = base || './scan/';
   $('out').style.display = 'none';
@@ -14,6 +44,7 @@ async function runScan(base) {
   const N = man.frames.length, cands = [], rejects = {};
   const bump = r => { rejects[r] = (rejects[r] || 0) + 1; };
   if (!N) throw new Error('ไม่มีเฟรมในการสแกน');
+  if (new URLSearchParams(location.search).has('mat')) await checkMat(man, grab, bin, g);
   // pass 1: sharpness of every captured frame
   for (let n = 0; n < N; n++) {
     const fr = man.frames[n], lm = fr.lm;

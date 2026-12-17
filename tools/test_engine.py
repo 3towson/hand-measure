@@ -6,10 +6,13 @@ the scans hold photos of a real hand and this repository is public.
     pip install playwright
     python -m playwright install chromium
     python tools/test_engine.py scans/2026-12-15_02-44-10          # one or more scan folders (or zips' parent folders)
+    python tools/test_engine.py --mat scans/<scan on the mat>      # also find the printed mat in every frame
 
 It prints the summary the app would show, the hand-length frames that used the wrist crease, and any page error.
+With --mat it first prints, frame by frame, what the mat gives next to LiDAR and the app's camera pose (see
+print_mat); a scan made by tools/make_sim_scan.py also has truth.json, the true camera positions.
 """
-import functools, http.server, json, os, sys, threading, time
+import functools, http.server, json, math, os, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -37,7 +40,36 @@ def serve():
     return httpd.server_address[1]
 
 
-def main(paths):
+def print_mat(rows, scan):
+    """One line per frame: markers read, their pixel error, camera height above the table from the mat and from LiDAR,
+    angle between the two table planes, LiDAR's height of the mat centre (0 if both agree), and with truth.json the
+    error of the camera position. Last, how far the mat centre moves in the app's world (camera pose) between frames."""
+    tp = os.path.join(scan, 'truth.json')
+    truth = {t['k']: t for t in json.load(open(tp))} if os.path.isfile(tp) else {}
+    found = [r for r in rows if 'ids' in r]
+    print(f'   mat: found in {len(found)}/{len(rows)} frames')
+    print('     frame markers px-err  height mat|LiDAR  planes  mat-centre' + ('  camera-error' if truth else ''))
+    for r in rows:
+        if 'ids' not in r:
+            print(f'     {r["k"]:5d}  no mat')
+            continue
+        s = f'     {r["k"]:5d} {r["ids"]:6d} {r["rms"]:6.2f}px {r["h"]:7.1f}|'
+        s += f'{r["hl"]:6.1f} mm {r["ang"]:5.2f}° {r["dz"]:+7.2f} mm' if 'hl' in r else '   —  (no LiDAR plane)'
+        if r['k'] in truth:
+            s += f'  {math.dist(r["cam"], truth[r["k"]]["cam"]):6.2f} mm'
+        print(s)
+    med = lambda v: sorted(v)[len(v) // 2] if v else float('nan')
+    lid = [r for r in found if 'hl' in r]
+    if lid:
+        print(f'     median: planes {med([r["ang"] for r in lid]):.2f}°, mat centre {med([abs(r["dz"]) for r in lid]):.2f} mm,'
+              f' height mat-LiDAR {med([r["h"] - r["hl"] for r in lid]):+.2f} mm')
+    world = [r['world'] for r in found if 'world' in r]
+    if len(world) >= 2:
+        c = [med([w[i] for w in world]) for i in range(3)]
+        print(f'     mat centre in the app\'s world: moves up to {max(math.dist(w, c) for w in world):.2f} mm from its median')
+
+
+def main(paths, mat=False):
     from playwright.sync_api import sync_playwright
     port = serve()
     with sync_playwright() as p:
@@ -48,7 +80,7 @@ def main(paths):
             rel = os.path.relpath(scan, ROOT)
             if rel.startswith('..'):
                 raise SystemExit(f'{scan} must be inside the repository (put it under scans/)')
-            url = f'http://127.0.0.1:{port}/ios/HandMeasure/Engine/engine.html?scan=/' + rel.replace(os.sep, '/') + '/'
+            url = f'http://127.0.0.1:{port}/ios/HandMeasure/Engine/engine.html?scan=/' + rel.replace(os.sep, '/') + '/' + ('&mat' if mat else '')
             pg = b.new_page(viewport={'width': 430, 'height': 900})
             errors = []
             pg.on('pageerror', lambda e: errors.append(str(e)[:300]))
@@ -60,6 +92,12 @@ def main(paths):
                     break
                 time.sleep(1)
             print('==', rel)
+            if mat:
+                rows = pg.evaluate('() => window.__mat || null')
+                if rows is None:
+                    print('   mat: no result (the page stopped before the mat check)')
+                else:
+                    print_mat(rows, scan)
             if r[1] or not r[0]:
                 print('   error:', r[1] or 'timed out', errors)
                 continue
@@ -78,6 +116,7 @@ def main(paths):
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')     # the page's note is Thai; Windows pipes default to cp1252
-    if len(sys.argv) < 2:
+    args = [a for a in sys.argv[1:] if a != '--mat']
+    if not args:
         raise SystemExit(__doc__)
-    main(sys.argv[1:])
+    main(args, mat='--mat' in sys.argv[1:])

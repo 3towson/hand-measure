@@ -15,8 +15,11 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `web/stray.js` | Web page only: reads Stray Scanner zips (own zip/PNG readers), tracks the hand with MediaPipe, runs the measurement. |
 | `web/style.css` | Style for the web page and the app's results page. |
 | `web/engine_main.js` | App only: reads a scan saved by the app (`manifest.json`, JPEG, Float32 depth in metres 256×192, UInt8 confidence) and posts the result to Swift (`webkit.messageHandlers.hm`). |
-| `tools/make_engine.py` | Builds `ios/HandMeasure/Engine/engine.html` by copying in `web/style.css`, the result section of `index.html`, `web/measure.js` and `web/engine_main.js` (one file, so Swift is unchanged). **Never edit engine.html by hand; run this after every change in `web/` or to the result section.** |
-| `tools/test_engine.py` | Runs engine.html headless on scans in `scans/` and prints the summary and per-frame crease lengths. |
+| `web/mat.js` | Finds the printed mat in a frame (`matPose`): js-aruco2 with `maxHammingDistance: 5`, homography, then least squares on the pixel error → camera pose, table plane `{n, d}` as in `measureFrame`, camera position on the mat. Not used by the measurement yet: the engine runs it only with `?mat` (`test_engine.py --mat`). |
+| `web/vendor/js-aruco2/` | js-aruco2 2.0.0 from npm (MIT): `cv.js` and `aruco.js`, unchanged. |
+| `tools/make_engine.py` | Builds `ios/HandMeasure/Engine/engine.html` by copying in `web/style.css`, the result section of `index.html`, js-aruco2, `web/measure.js`, `mat/hm-mat-a4.json` (as `MAT`), `web/mat.js` and `web/engine_main.js` (one file, so Swift is unchanged). **Never edit engine.html by hand; run this after every change in `web/`, `mat/` or to the result section.** |
+| `tools/test_engine.py` | Runs engine.html headless on scans in `scans/` and prints the summary and per-frame crease lengths. `--mat`: first, per frame, the mat's camera height and table plane next to LiDAR's, and how far the mat centre moves in the app's world (camera `pose`). |
+| `tools/make_sim_scan.py` | Simulated app scan of the mat (flat hand, 15 frames from the 5 guidance directions, true camera positions in `truth.json`) in `scans/sim-mat/`, to check the mat code. Needs numpy and pillow. |
 | `tools/shift_wrist.py` | Copies a scan with the wrist landmark moved toward the knuckles (what dim light does) to check the crease search. |
 | `tools/stray_to_app.py`, `tools/scan_diag.py` | Convert a Stray Scanner folder to the app format (needs mediapipe 0.10.21, Python ≤ 3.12, ffmpeg); per-frame plane/height diagnosis. |
 | `mat/`, `tools/make_mat.py` | Printable A4 measuring mat for scans without LiDAR: 20 ArUco markers (ARUCO_MIP_36h12, 22 mm) around the border; a pale palm patch in the middle that the palm must hide (nothing printed may lie next to the fingers: their edges are measured) and wrist ticks at the sides; `mat/hm-mat-a4.json` holds each marker's corners and the guides in mm (x right, y down the page toward the wrist). Current layout: v2. Read with js-aruco2 using `maxHammingDistance` ≈ 5. Never change a printed layout without bumping its version. Plan: `docs/PLAN-TH.md`, task 1B. |
@@ -51,6 +54,8 @@ deleted once both machines have switched to `main` (`git fetch origin`, `git swi
 
 ## State (2026-12-15)
 
+- Mat (2026-12-17, simulated scan only): read in 15/15 frames, camera position within 0.06–0.94 mm of the truth,
+  table plane within 0.13° and 0.2 mm of LiDAR. Not yet tried on a photo of the printed mat.
 - Works: Vision tracking + live guidance; crease detection on palm-up scans; width-based circumference
   (`CIRC_K = 0.99`, fitted on the owner's tape values; within ~1.5 mm on 3 of 4 fingers, middle finger 4–5 mm low on every scan).
 - Wrist crease: search runs 40 mm back from the tracker's wrist point (it drifts 2–3 cm into the palm in dim light).
