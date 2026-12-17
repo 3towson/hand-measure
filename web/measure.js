@@ -230,6 +230,24 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
     return {...best, cands: cand.concat(weak).map(at), e1: [pt[0] + pr[0] * 9 / mmpx, pt[1] + pr[1] * 9 / mmpx], e2: [pt[0] - pr[0] * 9 / mmpx, pt[1] - pr[1] * 9 / mmpx]};
   }
 
+  // The fingertip: the farthest point of the finger's outline along its axis (knuckle → tracked tip). The tracked tip
+  // can sit near one side of the finger, and a single ray from it meets the rounded end early: on the owner's scans
+  // that made hand length up to about 2 mm short and changed it from scan to scan. So rays are cast across the
+  // finger, from half a finger width back inside it, and the one reaching farthest is kept.
+  function fingertip(chain) {
+    const tip = chain[chain.length - 1], u = unit2(v2(chain[0], tip)), pr = [-u[1], u[0]], back = 0.5 * fw;
+    let best = null;
+    for (let s = -0.45; s <= 0.45 + 1e-9; s += 0.15) {
+      const q = [tip[0] + pr[0] * s * fw - u[0] * back, tip[1] + pr[1] * s * fw - u[1] * back];
+      if (inMask(q[0], q[1]) !== 1) continue;                  // that ray starts outside this finger
+      const t = edge(q, u, 2 * fw);
+      if (t != null && (!best || t > best.t)) best = {t, s};
+    }
+    if (!best) return null;
+    const ext = best.t - back;                                 // beyond the tracked tip, along the axis
+    return {u, ext, pt: [tip[0] + pr[0] * best.s * fw + u[0] * ext, tip[1] + pr[1] * best.s * fw + u[1] * ext]};
+  }
+
   const m = {}, lines = [];
   const palmPoly = [0, 5, 9, 13, 17].map(i => lm[i]);
   const palmPts = [cen];
@@ -263,12 +281,13 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
     const chain = (f === 'thumb' ? id.slice(1) : id).map(i => lm[i]);
     const P = chain.map(p => to3d(p, hm, K, pl));
     let L = 0; for (let k = 0; k < P.length - 1; k++) L += dist3(P[k], P[k + 1]);
-    const dirT = v2(chain[chain.length - 2], chain[chain.length - 1]), ext = edge(chain[chain.length - 1], dirT, fw * 1.5);
-    if (ext == null) m[f + '_length'] = null;
+    const ft = fingertip(chain);
+    if (ft == null) m[f + '_length'] = null;
     else {
-      const u = unit2(dirT), te = [chain[chain.length - 1][0] + u[0] * ext, chain[chain.length - 1][1] + u[1] * ext];
-      m[f + '_length'] = L + dist3(to3d(te, hm, K, pl), P[P.length - 1]);
-      if (f === 'middle') midTip = te;
+      // finger length: the joints, then how far the outline reaches beyond the tracked tip along the finger axis
+      const last = chain[chain.length - 1], a = [last[0] + ft.u[0] * ft.ext, last[1] + ft.u[1] * ft.ext];
+      m[f + '_length'] = L + Math.sign(ft.ext) * dist3(to3d(a, hm, K, pl), P[P.length - 1]);
+      if (f === 'middle') midTip = ft.pt;
     }
   }
   // distance along the table, ignoring the height difference between the two points
@@ -368,13 +387,35 @@ function summarize(results, up) {
     const kept = v.filter(x => Math.abs(x - md) <= 3 * 1.4826 * mad + 0.5);
     out[k] = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
   }
+  // The wrist has several creases about 1 cm apart and frames can lock onto different ones, so the frames vote: each
+  // offers its clear valleys (at least half as deep as its deepest; fainter ones are often palm lines, which would make
+  // the hand too short), and the crease nearest the palm (shortest length) that 40% of the offering frames, and at
+  // least 3, share within 2 mm is the first crease. On the owner's 15 scans against tape: mean error 0.6 mm, at most
+  // 1.2 mm, where one median per frame had been 5.8 mm long on a scan whose frames split between two creases.
+  const offers = lwFrames.map(r => (r.m._crease_cands || []).filter(c => c.rel >= 0.5)).filter(o => o.length);
+  const need = Math.max(3, 0.4 * offers.length);
+  let crease = null;
+  for (const first of offers.flat().map(c => c.L).sort((a, b) => a - b)) {
+    let v = first, mem = [];
+    for (let it = 0; it < 3; it++) {                          // settle the cluster on its own median
+      mem = [];
+      for (const o of offers) {
+        let best = null;
+        for (const c of o) if (Math.abs(c.L - v) <= 2 && (!best || Math.abs(c.L - v) < Math.abs(best.L - v))) best = c;
+        if (best) mem.push(best);
+      }
+      if (mem.length < need) break;
+      v = median(mem.map(c => c.L));
+    }
+    if (mem.length >= need) { crease = mem; break; }
+  }
   const hc = lwFrames.map(r => r.m._hl_crease).filter(x => x != null && isFinite(x));
   out._crease = {found: hc.length, of: lwFrames.length};
-  if (hc.length >= Math.max(3, 0.4 * lwFrames.length)) {
-    const md = median(hc), mad = median(hc.map(x => Math.abs(x - md))) + 1e-6, kept = hc.filter(x => Math.abs(x - md) <= 3 * 1.4826 * mad + 0.5);
-    out.hand_length = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
+  if (hc.length >= Math.max(3, 0.4 * lwFrames.length) && crease) {
+    const v = crease.map(c => c.L);
+    out.hand_length = {median: median(v), p25: pct(v, 25), p75: pct(v, 75), n: v.length};
     out._crease.used = true;
-    out._crease.off = median(lwFrames.map(r => r.m._crease_off).filter(x => x != null));
+    out._crease.off = median(crease.map(c => c.off));
   } else if (up) {
     // palm-up without the crease: the tracker's wrist point can sit 2-3 cm up in the palm, so a length from it
     // looks fine but is too short. Keep it only for checking and show no hand length.

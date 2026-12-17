@@ -65,8 +65,12 @@ deleted once both machines have switched to `main` (`git fetch origin`, `git swi
     Cause not known. Owner's decision: take what measures best, so the app now saves straight-down frames only and
     `summarize` takes hand length and width from frames under 10° when there are 5 or more (on the 13 scans: other
     values unchanged, width about 0.5 mm lower on average, scan-to-scan spread about the same).
-  - Recent scans (from 2026-12-15, good light) agree on hand length within about 1.5 mm. Accuracy against tape is not
-    checked on this machine: the tape values are in `scans/tape.txt` on the other machine.
+  - Hand length was about 1.3 mm short on average (up to 3 mm) against the owner's tape, from two causes, both fixed:
+    the tracked middle tip often sits near one side of the finger, so the single ray from it met the rounded end early
+    (`fingertip` now casts rays across the finger and keeps the farthest), and frames splitting between two wrist
+    creases pulled one scan's median 5.8 mm long (`summarize` now lets the frames vote for the crease nearest the palm).
+    On 15 owner scans: mean error +0.05 mm, mean |error| 0.6 mm, at most 1.2 mm (was 1.85 and 3.2). Finger lengths
+    grew 1–2 mm with the same tip fix (no tape for them yet). Hand width is not checked against tape yet.
 - Mat (2026-12-17, simulated scan only): read in 15/15 frames, camera position within 0.06–0.94 mm of the truth,
   table plane within 0.13° and 0.2 mm of LiDAR. Not yet tried on a photo of the printed mat.
 - Works: Vision tracking + live guidance; crease detection on palm-up scans; width-based circumference
@@ -74,11 +78,10 @@ deleted once both machines have switched to `main` (`git fetch origin`, `git swi
 - Wrist crease: search runs 40 mm back from the tracker's wrist point (it drifts 2–3 cm into the palm in dim light).
   Palm-up scans without enough crease frames show no hand length instead of a too-short one.
 - Open issues:
-  1. Hand length vs tape (fingertip to the first, palm-side crease) is checked on one palm-up scan only: ~1.3 mm short,
-     about the error of reading the tape by eye; most frames locked onto the first crease. Check 2–3 more scans.
+  1. Hand length vs tape: checked on 15 scans (see findings above). Hand width has no tape value yet.
      Tape values are in `scans/tape.txt`; never copy them into tracked files (public repo).
-  2. The wrist has several creases ~1 cm apart; different frames lock onto different ones (scan spread up to ~13 mm).
-     Plan: gather crease candidates over all frames and keep the one nearest the palm that repeats.
+  2. Wrist creases ~1 cm apart: handled by the crease vote in `summarize` (2026-12-17); watch new scans for frames that
+     find only the second crease.
   3. Finger lengths vary 3–6 mm between scans (index/middle/ring), more for little finger and thumb.
   4. No thumb circumference yet (thumb cross-section is flatter; factor ≈ 0.91 from one hand).
   5. `CIRC_K` comes from one hand: more people (tape + scan) are needed.
