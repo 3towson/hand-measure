@@ -24,8 +24,15 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     @Published var canCapture = false              // hand ready and the phone straight above it
     @Published var message = "วางมือบนโต๊ะ ถือมือถือตรงเหนือมือ 30–35 ซม. แล้วกด ถ่ายกรอบมือ"
     @Published var tilt: Double = 0
-    @Published var saved = 0
-    static let straightFrames = 12                 // frames from straight above that make a scan
+    @Published var saved = 0                       // frames saved in all rounds
+    static let straightFrames = 12                 // frames from straight above that make one round
+    /// A scan is 3 placements: after each round the hand is lifted and put down again, and the engine averages the
+    /// rounds. Frames of one placement agree within about 0.5 mm, but placing the hand again changed hand length by up
+    /// to about 2 mm (2026-12-17), so it is the placements that have to be averaged.
+    static let rounds = 3
+    @Published var round = 1                       // the placement being scanned
+    @Published var roundSaved = 0                  // frames saved in this round
+    @Published var betweenRounds = false           // a round is done: waiting for the hand to be put down again
     @Published var scanning = false
     @Published var handReady = false
     @Published var finishedURL: URL? = nil
@@ -111,10 +118,22 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         do { writer = try ScanWriter() } catch { message = "บันทึกไฟล์ไม่ได้: \(error.localizedDescription)"; return }
         if let b = brightness, b < ScanModel.minBrightness, !torchOn { setTorch(true) }   // too dark for the crease
         saved = 0
+        round = 1
+        roundSaved = 0
+        betweenRounds = false
         skipped = [:]
         tick.prepare()
         scanning = true
-        message = "ถือมือถือนิ่ง ๆ ตรงเหนือมือ ให้มืออยู่ในกรอบ"
+        message = "รอบ 1/\(ScanModel.rounds): ถือมือถือนิ่ง ๆ ตรงเหนือมือ ให้มืออยู่ในกรอบ"
+    }
+
+    /// The hand has been put down again: scan the next round.
+    func nextRound() {
+        guard scanning, betweenRounds, round < ScanModel.rounds else { return }
+        round += 1
+        roundSaved = 0
+        betweenRounds = false
+        message = "รอบ \(round)/\(ScanModel.rounds): ถือมือถือนิ่ง ๆ ตรงเหนือมือ ให้มืออยู่ในกรอบ"
     }
 
     func cancel() {
@@ -126,6 +145,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     func finish() {
         guard scanning, let w = writer else { return }
         scanning = false
+        betweenRounds = false
         message = "กำลังบันทึก…"
         w.finish(palmUp: palmUp, skipped: skipped) { [weak self] url in
             guard let self = self else { return }
@@ -133,8 +153,6 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             self.writer = nil
         }
     }
-
-    var complete: Bool { saved >= ScanModel.straightFrames }
 
     // MARK: per frame
 
@@ -342,8 +360,11 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             handFits = false
             canCapture = false
             skip("no hand")
-            message = scanning ? "ไม่เห็นมือ ให้เห็นทั้งมือและข้อมือ" :
-                (template == nil ? "วางมือบนโต๊ะ ให้เห็นทั้งมือและข้อมือ" : "วางมือให้อยู่ในกรอบ ให้เห็นทั้งมือและข้อมือ")
+            if betweenRounds { message = "วางมือลงใหม่ให้ตรงกรอบ แล้วกด สแกนรอบ \(round + 1)" }
+            else {
+                message = scanning ? "ไม่เห็นมือ ให้เห็นทั้งมือและข้อมือ" :
+                    (template == nil ? "วางมือบนโต๊ะ ให้เห็นทั้งมือและข้อมือ" : "วางมือให้อยู่ในกรอบ ให้เห็นทั้งมือและข้อมือ")
+            }
             return
         }
         let vs = viewportSize
@@ -387,6 +408,11 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             else { message = "มืออยู่ในกรอบแล้ว กด เริ่มสแกน" + (templateEdge == nil ? " (ตัดขอบมือไม่ได้ ใช้กรอบจากจุดมือ)" : "") }
             return
         }
+        if betweenRounds {                                          // nothing is saved until the next round starts
+            if handReady && handFits { message = "วางมือใหม่แล้ว กด สแกนรอบ \(round + 1)" }
+            else { message = "รอบ \(round) เสร็จ ยกมือขึ้นแล้ววางลงใหม่ให้ตรงกรอบ" + (outlineHint.map { "\n" + $0 } ?? "") }
+            return
+        }
         guard inside else { skip("hand out of view"); message = "ให้เห็นทั้งมือและข้อมือในจอ"; return }
         guard wristInView else { skip("wrist out of view"); message = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ"; return }
         guard straight else { skip("fingers bent"); message = "เหยียดนิ้วให้ตรง และให้มือนิ่ง"; return }
@@ -405,17 +431,24 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             message = String(format: "ถือมือถือให้ตรงเหนือมือ ตอนนี้เอียง %.0f°", g.tilt)
             return
         }
-        if let w = writer, w.inFlight < 2, frame.timestamp - lastSaveTime > 0.25, w.add(frame: frame, hand: hand) {
+        if let w = writer, w.inFlight < 2, frame.timestamp - lastSaveTime > 0.25, w.add(frame: frame, hand: hand, round: round) {
             saved += 1
+            roundSaved += 1
             lastSaveTime = frame.timestamp
             tick.impactOccurred()
         }
-        if complete { finish(); return }
-        message = outlineHint ?? "ถือนิ่ง ๆ ไว้ ตรงเหนือมือ"
+        if roundSaved >= ScanModel.straightFrames {
+            if round >= ScanModel.rounds { finish(); return }
+            betweenRounds = true
+            tick.impactOccurred(intensity: 1)
+            message = "รอบ \(round) เสร็จ ยกมือขึ้นแล้ววางลงใหม่ให้ตรงกรอบ"
+            return
+        }
+        message = outlineHint ?? "รอบ \(round)/\(ScanModel.rounds): ถือนิ่ง ๆ ไว้ ตรงเหนือมือ"
     }
 
     private func skip(_ reason: String) {
-        if scanning { skipped[lastZone.key + ": " + reason, default: 0] += 1 }
+        if scanning && !betweenRounds { skipped[lastZone.key + ": " + reason, default: 0] += 1 }
     }
 
     /// The hand on screen against the outline: size ratio (the spread of the hand points follows the phone's distance

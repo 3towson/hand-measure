@@ -442,6 +442,29 @@ function summarize(results, up) {
   }
   return out;
 }
+// A scan made of several placements (the app's rounds: the hand lifted and put down again in between): each round is
+// summarized on its own, and every value is the mean of the rounds, leaving out a round more than 2 mm (or 2%) off the
+// median of three or more. Frames of one placement agree within about 0.5 mm, but placing the hand again changed
+// hand length by up to about 2 mm (2026-12-17), so averaging placements is what brings the result closer.
+// The range shown (p25-p75) becomes the lowest and highest round.
+function combineRounds(sums) {
+  const out = {};
+  for (const [k] of METRICS) {
+    const v = sums.map(s => s[k]).filter(Boolean);
+    if (!v.length) { out[k] = null; continue; }
+    const vals = v.map(x => x.median), md = median(vals);
+    const keep = vals.length >= 3 ? vals.filter(x => Math.abs(x - md) <= Math.max(2, 0.02 * md)) : vals;
+    out[k] = {median: keep.reduce((a, b) => a + b, 0) / keep.length, p25: Math.min(...vals), p75: Math.max(...vals),
+      n: v.reduce((a, x) => a + x.n, 0), rounds: vals};
+  }
+  const used = sums.filter(s => s._crease.used);
+  out._crease = {found: sums.reduce((a, s) => a + s._crease.found, 0), of: sums.reduce((a, s) => a + s._crease.of, 0)};
+  if (used.length) { out._crease.used = true; out._crease.off = median(used.map(s => s._crease.off)); }
+  if (!out.hand_length) out._hl_vision = (sums.find(s => s._hl_vision) || {})._hl_vision || null;
+  out._short = Math.max(...sums.map(s => s._short || 0));
+  out._mv = sums[0]._mv;
+  return out;
+}
 function renderTable(sum) {
   let html = '', g = 0;
   METRICS.forEach(([k, label, how], i) => {

@@ -120,7 +120,7 @@ struct ScanView: View {
         ZStack {
             ARCameraView(session: model.session) { size in model.viewportSize = size }
                 .ignoresSafeArea()
-            HandGuide(points: model.template, edge: model.templateEdge, fits: model.handFits, dim: !model.scanning)
+            HandGuide(points: model.template, edge: model.templateEdge, fits: model.handFits, dim: !model.scanning || model.betweenRounds)
                 .ignoresSafeArea()
             HandOverlay(points: model.points).ignoresSafeArea()
             VStack(spacing: 10) {
@@ -148,14 +148,16 @@ struct ScanView: View {
             HStack(spacing: 6) {
                 Text(String(format: "เอียง %.0f°", model.tilt))
                 Text("·")
-                Text("เก็บแล้ว \(model.saved)/\(ScanModel.straightFrames) ภาพ")
+                Text("รอบ \(model.round)/\(ScanModel.rounds)")
+                Text("·")
+                Text("\(model.roundSaved)/\(ScanModel.straightFrames) ภาพ")
                 Text("·")
                 Text(model.palmUp ? "หงายมือ" : "คว่ำมือ")
             }
             .font(.subheadline.monospacedDigit())
             .foregroundStyle(.white.opacity(0.85))
             if model.scanning {
-                ProgressView(value: Double(min(model.saved, ScanModel.straightFrames)), total: Double(ScanModel.straightFrames))
+                ProgressView(value: Double(min(model.roundSaved, ScanModel.straightFrames)), total: Double(ScanModel.straightFrames))
                     .tint(.green)
             }
         }
@@ -187,7 +189,24 @@ struct ScanView: View {
             .buttonStyle(.bordered)
             .tint(.white)
 
-            if model.scanning {
+            if model.scanning && model.betweenRounds {
+                // the rounds so far are enough to finish early; the next round is the main button
+                Button {
+                    model.finish()
+                } label: {
+                    Text("จบที่ \(model.round) รอบ").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(.white)
+
+                Button {
+                    model.nextRound()
+                } label: {
+                    Text("สแกนรอบ \(model.round + 1)").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!model.handReady || !model.handFits)
+            } else if model.scanning {
                 Button {
                     model.finish()
                 } label: {

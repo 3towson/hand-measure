@@ -76,7 +76,7 @@ final class ScanWriter {
 
     /// Call on the main thread. Returns false when the frame has no depth.
     @discardableResult
-    func add(frame: ARFrame, hand: [CGPoint]) -> Bool {
+    func add(frame: ARFrame, hand: [CGPoint], round: Int) -> Bool {
         guard let sd = frame.sceneDepth else { return false }
         let image = frame.capturedImage
         let (depthData, dw, dh) = copyPixels(sd.depthMap, bytesPerPixel: 4)
@@ -100,7 +100,8 @@ final class ScanWriter {
             if let jpg = self.ci.jpegRepresentation(of: ciImage, colorSpace: space, options: opts) {
                 try? jpg.write(to: self.dir.appendingPathComponent("f\(name).jpg"))
                 try? depthData.write(to: self.dir.appendingPathComponent("d\(name).bin"))
-                var entry: [String: Any] = ["jpg": "f\(name).jpg", "depth": "d\(name).bin", "K": K, "look": look, "pose": pose, "lm": lm, "t": t]
+                var entry: [String: Any] = ["jpg": "f\(name).jpg", "depth": "d\(name).bin", "K": K, "look": look, "pose": pose, "lm": lm, "t": t,
+                                            "round": round]   // which placement of the hand (ScanModel.rounds)
                 if let c = confData {
                     try? c.write(to: self.dir.appendingPathComponent("c\(name).bin"))
                     entry["conf"] = "c\(name).bin"

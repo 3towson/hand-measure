@@ -108,6 +108,8 @@ def main(paths, mat=False):
             s = r[0]['summary']
             vals = {k: round(v['median'], 1) for k, v in s.items() if isinstance(v, dict) and 'median' in v}
             print('  ', json.dumps(vals, ensure_ascii=False))
+            if r[0].get('rounds'):                  # several placements: the values above are their mean
+                print('   rounds:', ', '.join(f"#{x['round']} length {x['hand_length']} width {x['hand_width']}" for x in r[0]['rounds']))
             print('   crease:', s.get('_crease'), '| tracker-wrist length (not shown):',
                   s['_hl_vision'] and round(s['_hl_vision']['median'], 1) if s.get('_hl_vision') else '-')
             print('   crease length per frame:', [x.get('C') for x in r[0]['per']])

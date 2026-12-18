@@ -1732,6 +1732,29 @@ function summarize(results, up) {
   }
   return out;
 }
+// A scan made of several placements (the app's rounds: the hand lifted and put down again in between): each round is
+// summarized on its own, and every value is the mean of the rounds, leaving out a round more than 2 mm (or 2%) off the
+// median of three or more. Frames of one placement agree within about 0.5 mm, but placing the hand again changed
+// hand length by up to about 2 mm (2026-12-17), so averaging placements is what brings the result closer.
+// The range shown (p25-p75) becomes the lowest and highest round.
+function combineRounds(sums) {
+  const out = {};
+  for (const [k] of METRICS) {
+    const v = sums.map(s => s[k]).filter(Boolean);
+    if (!v.length) { out[k] = null; continue; }
+    const vals = v.map(x => x.median), md = median(vals);
+    const keep = vals.length >= 3 ? vals.filter(x => Math.abs(x - md) <= Math.max(2, 0.02 * md)) : vals;
+    out[k] = {median: keep.reduce((a, b) => a + b, 0) / keep.length, p25: Math.min(...vals), p75: Math.max(...vals),
+      n: v.reduce((a, x) => a + x.n, 0), rounds: vals};
+  }
+  const used = sums.filter(s => s._crease.used);
+  out._crease = {found: sums.reduce((a, s) => a + s._crease.found, 0), of: sums.reduce((a, s) => a + s._crease.of, 0)};
+  if (used.length) { out._crease.used = true; out._crease.off = median(used.map(s => s._crease.off)); }
+  if (!out.hand_length) out._hl_vision = (sums.find(s => s._hl_vision) || {})._hl_vision || null;
+  out._short = Math.max(...sums.map(s => s._short || 0));
+  out._mv = sums[0]._mv;
+  return out;
+}
 function renderTable(sum) {
   let html = '', g = 0;
   METRICS.forEach(([k, label, how], i) => {
@@ -1960,10 +1983,12 @@ async function runScan(base) {
     cands.push({q: sharp / (1 + bend / 10), n, fr, lm, look: fr.look});
   }
   cands.sort((a, b) => b.q - a.q);
-  // spread the measured frames over the viewing angles: at most 3 per angle bin, sharpest first
-  let chosen = cands.slice(0, 24);
+  // a scan of several rounds (placements) has only straight frames, 12 a round: measure them all
+  const roundOf = n => man.frames[n].round || 1, multi = man.frames.some(f => (f.round || 1) > 1);
+  // otherwise spread the measured frames over the viewing angles: at most 3 per angle bin, sharpest first
+  let chosen = multi ? cands.slice() : cands.slice(0, 24);
   const lk = cands.map(c => c.look).filter(Boolean);
-  if (lk.length >= cands.length * 0.8 && lk.length) {
+  if (!multi && lk.length >= cands.length * 0.8 && lk.length) {
     const mean = [0, 1, 2].map(i => lk.reduce((t, v) => t + v[i], 0)), ml = norm(mean), mu = mean.map(x => x / ml);
     const ref = Math.abs(mu[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], e1 = cross(mu, ref), e1l = norm(e1), ex = e1.map(x => x / e1l), ey = cross(mu, ex);
     const used = {}; chosen = [];
@@ -1997,15 +2022,23 @@ async function runScan(base) {
     await new Promise(res => setTimeout(res, 0));
   }
   if (!results.length) throw new Error('วัดไม่ได้ (' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') + ')');
-  const sum = summarize(results, up);
+  // several rounds: each placement summarized on its own, then averaged (combineRounds). A round cut short by "เสร็จ"
+  // (fewer than 6 measured frames) is left out when a fuller one exists.
+  const inRound = n => results.filter(r => roundOf(r.k) === n).length;
+  let roundNos = [...new Set(results.map(r => roundOf(r.k)))].sort((a, b) => a - b);
+  if (roundNos.some(n => inRound(n) >= 6)) roundNos = roundNos.filter(n => inRound(n) >= 6);
+  const perRound = roundNos.length > 1 ? roundNos.map(n => ({round: n, sum: summarize(results.filter(r => roundOf(r.k) === n), up)})) : null;
+  const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(results.filter(r => roundNos.includes(roundOf(r.k))), up);
   renderTable(sum);
   drawBest(results[0], W, H);
-  const dist = median(results.map(r => r.dist));
+  const dist = median(results.map(r => r.dist)), mm = s => s ? s.median.toFixed(1) : '—';
   $('meta').textContent = `ใช้ ${results.length} เฟรม จาก ${N} เฟรมที่เก็บ · ระยะกล้องถึงโต๊ะ ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
-    (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม)` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '');
+    (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม)` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '') +
+    (perRound ? ` · ค่าเฉลี่ยจาก ${perRound.length} รอบ: ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม., ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.` : '');
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
   window.__result = {summary: sum, frames: results.length, total: N, dist, rejects, up,
-    per: results.map(r => ({k: r.k, d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1),
+    rounds: perRound && perRound.map(p => ({round: p.round, hand_length: p.sum.hand_length && +p.sum.hand_length.median.toFixed(1), hand_width: p.sum.hand_width && +p.sum.hand_width.median.toFixed(1)})),
+    per: results.map(r => ({k: r.k, round: roundOf(r.k), d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1),
       len: (r.lines.find(l => /^Len/.test(l[2])) || []).slice(0, 2).map(p => p.map(v => +v.toFixed(1))),     // crease (or wrist) point, fingertip (px)
       L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
   $('out').style.display = 'block';
