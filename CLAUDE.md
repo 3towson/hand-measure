@@ -1,5 +1,9 @@
 # Hand × Mouse Fit: hand-measure app
 
+> **Helping ไมร่า or บุ้งกี๋ (the 3D mouse models) rather than มอส?** Read `AGENTS.md`, `CONTRIBUTING-TH.md` and
+> `models/README.md` instead. The rest of this file is about มอส's measuring app (iPhone, scans, Sideloadly), which
+> you do not need; "the owner" below means มอส.
+
 Measures a right hand (hand length/width, each finger's length, width, thickness, circumference) with an iPhone Pro's
 camera + LiDAR. Part of a student project; the owner is a Thai university student. **Reply in Thai, in plain words.**
 Setup and day-to-day steps for the owner: `docs/SETUP-notebook-TH.md`.
@@ -30,6 +34,7 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `tools/front_depth.py` | Reads a FrontScans folder: lens distortion removed, table plane around the hand, cross-sections along each finger as the median over frames, each finger's top found in the depth profile (the depth map is offset from the colour image), only where the finger stands free of its neighbours. |
 | `planning/` | Scrum planning with Hermes bots (the professor asked for sprints and a Product Backlog): `BRIEF.md` (project, team, status, constraints: every bot reads it first; keep it current), `AGENTS.md` (the 8 bots' order, inputs, outputs, models), `bots/<nn-name>/SOUL.md` (one per bot: 01 feasibility, 02 users, 03 BMC, 04 tech & cost, 05 risk & PDPA, 06 product backlog, 07 QA, 08 sprint planner; 1, 3, 4, 6 are the professor's), `out/` (bot outputs), `make_backlog_xlsx.py` (outputs → `out/Product Backlog.xlsx`, needs openpyxl). |
 | `models/` | 3D models. `models/README.md`: units (glTF metres), axes (+Y up, +Z to the mouse's front), origin (centre of the base, on the table), size check against `spec.json` within 1 mm, no brand logos, `.blend` files stay in the team's Drive (git-ignored). `models/mouse/<slug>/`: one folder per mouse with `model.glb`, `spec.json`, `README.md` (beast-x-v2 and beast-x-mini-v2: ไมร่า; g-pro-x-superlight and viper-v3-pro: บุ้งกี๋). |
+| `AGENTS.md` | For every AI agent, on any teammate's machine: the project, whose part it is helping (and what to read and install for it), branch and PR rules, the hard rules. Hermes's reviewer job is in `docs/agents/hermes-review.md`. |
 | `CONTRIBUTING-TH.md` | The team's guide in Thai: GitHub Desktop, branch names, PR steps, who owns which folder, what never to commit. |
 | `.github/workflows/ios.yml` | Builds an unsigned `HandMeasure.ipa` on macos-15 when `ios/**` changes; artifact `HandMeasure-ipa`. |
 | `scans/` | The owner's scans and tape values (`scans/tape.txt`: date, result key, mm). Git-ignored. |
@@ -70,7 +75,8 @@ The team works in sprints from a Product Backlog made by the bots in `planning/`
 ## Other AI agents (from 2026-12-19)
 
 Hermes Agent (Nous Research desktop app), running on a model API from the owner's professor, reviews Claude's work;
-its instructions are `AGENTS.md`. It works in its own git worktree `C:\Mouse-X-Fit-Project-hermes` on branch
+its instructions are `docs/agents/hermes-review.md` (tell it to read that file; `AGENTS.md` at the root holds the
+rules for every AI agent). It works in its own git worktree `C:\Mouse-X-Fit-Project-hermes` on branch
 `hermes/review` (fix proposals on `hermes/<topic>`), writes findings to `reviews/YYYY-MM-DD-<topic>.md` there, and
 never touches `main` or this checkout. That worktree has no `scans/` on purpose: hand photos must not reach its model.
 Read its findings with `git -C C:/Mouse-X-Fit-Project-hermes log --oneline -5` and the newest file under `reviews/`
@@ -78,7 +84,7 @@ there. To review a PR, tell it the branch: it fetches and reviews `origin/main..
 on `main` and name the finding in the commit message. Never merge or push a `hermes/*` branch without the owner.
 The professor's key (OpenRouter, provider `Aj.Plenoi-group` in Hermes) has about US$10 for the whole group: reviews
 on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, chores on `z-ai/glm-5.3-flash`
-(prices and the token-saving rules in `AGENTS.md`). Keep review requests small: name the commit range and files.
+(prices and the token-saving rules in `docs/agents/hermes-review.md`). Keep review requests small: name the commit range and files.
 
 ## Rules
 
