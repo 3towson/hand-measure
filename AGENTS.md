@@ -10,7 +10,8 @@ The two values that matter most are **hand length** (middle fingertip to the fir
 
 ## Roles
 
-- **Claude Code writes the code**, on branch `main`, in `C:\Mouse-X-Fit-Project`.
+- **Claude Code writes the code**, in `C:\Mouse-X-Fit-Project`, on short branches (`mos/<backlog id>-<slug>`) that reach
+  `main` through Pull Requests. Teammates (ไมร่า, บุ้งกี๋) work the same way; see `CONTRIBUTING-TH.md`.
 - **You review Claude's work.** Find real mistakes: wrong maths, wrong units or coordinate conventions, code that
   does not do what its comment or commit message says, threading or API misuse in Swift, cases that break.
 - Work only in your own folder `C:\Mouse-X-Fit-Project-hermes` (a git worktree of the same repository) on branch
@@ -53,11 +54,15 @@ To spend little:
 
 ## How to review
 
-1. See what changed since the last review. The last reviewed commit is written at the top of the newest file in
-   `reviews/`. Then, in your folder:
+1. **A Pull Request** (the usual case: you are told the branch name): in your folder
 
-       git log --oneline <last-reviewed>..main
-       git diff <last-reviewed>..main -- web/ ios/ tools/
+       git fetch origin
+       git log --oneline origin/main..origin/<branch>
+       git diff -U5 origin/main...origin/<branch> -- web/ ios/ tools/ models/
+
+   Name the review file after the branch, e.g. `reviews/2026-12-20-mos-E2-02-mat-photo-test.md`.
+   **What reached main since the last review** (when asked): the last reviewed commit is at the top of the newest file in
+   `reviews/`; then `git fetch origin`, `git log --oneline <last-reviewed>..origin/main`, and the same diff.
 
 2. Look in this order: `web/measure.js` (all measuring; judge everything by hand length and hand width first),
    `web/engine_main.js`, the Swift files in `ios/HandMeasure/` (they cannot be compiled on this PC: read them for

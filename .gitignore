@@ -1,3 +1,7 @@
 scans/
 ipa/
 __pycache__/
+
+# 3D work files stay in the team's Google Drive (see models/README.md); commit exported .glb only
+*.blend
+*.blend1
