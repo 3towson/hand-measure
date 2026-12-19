@@ -59,6 +59,9 @@ never touches `main` or this checkout. That worktree has no `scans/` on purpose:
 Read its findings with `git -C C:/Mouse-X-Fit-Project-hermes log --oneline -5` and the newest file under `reviews/`
 there. It cannot run `test_engine.py`, so check every finding against the code and the real scans before acting; fix
 on `main` and name the finding in the commit message. Never merge or push a `hermes/*` branch without the owner.
+The professor's key (OpenRouter, provider `Aj.Plenoi-group` in Hermes) has about US$10 for the whole group: reviews
+on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, chores on `z-ai/glm-5.3-flash`
+(prices and the token-saving rules in `AGENTS.md`). Keep review requests small: name the commit range and files.
 
 ## Rules
 
