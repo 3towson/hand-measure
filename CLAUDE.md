@@ -94,6 +94,9 @@ deleted once both machines have switched to `main` (`git fetch origin`, `git swi
     (palm-down too). `measureFrame` rejects frames showing the wrong side of a right hand (sign of the wrist→index ×
     wrist→little knuckle cross product), and the app warns (`ScanModel.palmFacing`). A left hand palm-up reads as the
     back of a right hand.
+- Five back-to-back 3-round scans with build ff6bc05 (2026-12-19, 08:31-08:34): hand length +0.5 mm on average against
+  tape (each +0.1 to +0.9), sd 0.33 mm between scans; hand width sd 0.29 mm; the rounds of a scan within 0.3 mm.
+  Measuring work paused there by the owner (mat test and front-camera thickness waiting).
 - Mat (2026-12-17, simulated scan only): read in 15/15 frames, camera position within 0.06–0.94 mm of the truth,
   table plane within 0.13° and 0.2 mm of LiDAR. Not yet tried on a photo of the printed mat.
 - Works: Vision tracking + live guidance; crease detection on palm-up scans; width-based circumference
@@ -115,4 +118,7 @@ deleted once both machines have switched to `main` (`git fetch origin`, `git swi
      alike. Its depth map sits 4-7 mm off the colour image (`tools/front_depth.py` finds each finger's top in the depth
      itself), and the top-surface curvature cannot give thickness (blurred edges, flat tops). On hold: no better than
      the width-based estimate yet.
+     Still wanted by the owner (fat fingers make a mouse feel smaller). Next to try: hand on white paper (the dark pad's
+     depth has sd ~2 mm, a likely source of the extra thickness), depth filtering on, phone closer (~20-22 cm), one fixed
+     spot per finger; check against reference circumferences from 2-3 more people (development only).
   5. `CIRC_K` comes from one hand: more people (tape + scan) are needed.
