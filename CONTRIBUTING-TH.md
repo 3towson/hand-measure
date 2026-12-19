@@ -5,9 +5,40 @@
 
 ## เริ่มต้นครั้งแรก
 
-1. สมัคร GitHub แล้วส่งชื่อผู้ใช้ให้มอส มอสจะเชิญเข้า repo (ต้องกดรับคำเชิญในอีเมลหรือที่ github.com/notifications)
-2. ติดตั้ง [GitHub Desktop](https://desktop.github.com/) (ง่ายสุด ไม่ต้องพิมพ์คำสั่ง) และ Blender สำหรับคนทำโมเดล
+1. สมัคร GitHub แล้วส่งชื่อผู้ใช้ให้มอส มอสจะเชิญเข้า repo (ต้องกดรับคำเชิญในอีเมลหรือที่ github.com/notifications ภายใน 7 วัน)
+2. ติดตั้งโปรแกรมตามหน้าที่ (ด้านล่าง)
 3. GitHub Desktop → File → Clone repository → เลือก `3towson/hand-measure`
+
+## ติดตั้งอะไรบ้าง (ตามหน้าที่)
+
+| หน้าที่ | ติดตั้ง | ไม่ต้องติดตั้ง |
+|---|---|---|
+| ไมร่า, บุ้งกี๋ (โมเดลเมาส์) | [GitHub Desktop](https://desktop.github.com/), [Blender](https://www.blender.org/download/) | Python, Node, Playwright, pymobiledevice3, Sideloadly และเครื่องมือในโฟลเดอร์ `tools/` (เป็นของแอปวัดมือ) |
+| มอส (แอปวัดมือ) | ตาม `docs/SETUP-notebook-TH.md` | |
+
+## ถ้าใช้ AI ช่วยงาน (Claude Code, Cursor, Codex, Gemini ฯลฯ)
+
+AI จะอ่าน `AGENTS.md` เอง (Claude Code อ่าน `CLAUDE.md` ด้วย) ในนั้นบอกให้ AI ถามก่อนว่ากำลังช่วยใคร
+ข้อความเริ่มงานที่วางให้ AI ได้เลย (เปิด AI ในโฟลเดอร์ repo ที่ clone มา):
+
+ไมร่า:
+
+    ฉันคือไมร่า ทำโมเดล 3D เมาส์ WLmouse Beast X V2 (medium) และ Beast X Mini V2 ในโปรเจกต์นี้
+    อ่าน AGENTS.md, CONTRIBUTING-TH.md และ models/README.md แล้วช่วยฉันเริ่มงานแรก:
+    สร้าง branch myra/E3-01-beast-x-v2 จาก main ที่อัปเดตแล้ว, หาขนาดจากเว็บผู้ผลิตมากรอก
+    models/mouse/beast-x-v2/spec.json พร้อมลิงก์ที่มา, แล้วแนะนำวิธีทำโมเดลที่เหมาะกับฉัน
+    ให้ฉันดูก่อน commit และ push ทุกครั้ง ห้าม push เข้า main ตอบเป็นภาษาไทย
+
+บุ้งกี๋:
+
+    ฉันคือบุ้งกี๋ ทำโมเดล 3D เมาส์ Logitech G Pro X Superlight และ Razer Viper V3 Pro ในโปรเจกต์นี้
+    อ่าน AGENTS.md, CONTRIBUTING-TH.md และ models/README.md แล้วช่วยฉันเริ่มงานแรก:
+    สร้าง branch bungkee/E3-03-g-pro-superlight จาก main ที่อัปเดตแล้ว, หาขนาดจากเว็บผู้ผลิตมากรอก
+    models/mouse/g-pro-x-superlight/spec.json พร้อมลิงก์ที่มา, แล้วแนะนำวิธีทำโมเดลที่เหมาะกับฉัน
+    ให้ฉันดูก่อน commit และ push ทุกครั้ง ห้าม push เข้า main ตอบเป็นภาษาไทย
+
+AI ช่วยหาข้อมูล เขียนสคริปต์ Blender ขึ้นรูปจากขนาด เช็กไฟล์ และเปิด PR ได้ แต่ตรวจตัวเลขที่ AI หามาเองทุกครั้ง
+(เทียบกับเว็บผู้ผลิต) และห้ามส่งรูปมือหรือข้อมูลส่วนตัวของใครให้ AI
 
 ## กติกาหลัก
 
@@ -60,7 +91,7 @@
 - หยิบงานตาม sprint ปัจจุบัน ใช้รหัสงาน (เช่น E3-01) ในชื่อ branch และหัวข้อ PR
 - งานเสร็จเมื่อผ่าน Definition of Done ในชีต DoD (เช่น ผ่านเกณฑ์รับงาน ไม่มีข้อมูลส่วนตัวใน repo)
 
-## AI ช่วยงาน
+## AI ของทีม
 
-มอสใช้ Claude Code เขียนโค้ด และ Hermes (ใช้เครดิตที่อาจารย์ให้ มีจำกัด) ตรวจโค้ดและรัน bot วางแผน
-ถ้าใช้ AI ตัวอื่นช่วยงานเอง ห้ามส่งรูปมือหรือข้อมูลส่วนตัวของใครให้ AI
+มอสใช้ Claude Code เขียนโค้ดแอป และ Hermes (ใช้เครดิตที่อาจารย์ให้ มีจำกัด อยู่บนเครื่องมอส) ตรวจโค้ดและรัน bot วางแผน
+อยากให้ Hermes ช่วยรีวิว PR ไหน บอกมอสพร้อมชื่อ branch
