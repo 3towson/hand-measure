@@ -47,7 +47,6 @@ a change outside the backlog gets a plain slug, e.g. `mos/fix-round-count`), rev
 squash-merged and the branch deleted. One backlog item per branch; split big work into PRs that each stand on their own.
 `main` serves `index.html` on GitHub Pages, so a merge changes the live page. The team's guide: `CONTRIBUTING-TH.md`.
 The repo owner may merge his own PR without an approval (admin bypass) when no teammate is around; ask him first.
-`ios-app` was the working branch until 2026-12-16: never push to it again.
 
 ## Working loop
 
@@ -76,8 +75,11 @@ The team works in sprints from a Product Backlog made by the bots in `planning/`
 
 Hermes Agent (Nous Research desktop app), running on a model API from the owner's professor, reviews Claude's work;
 its instructions are `docs/agents/hermes-review.md` (tell it to read that file; `AGENTS.md` at the root holds the
-rules for every AI agent). It works in its own git worktree `C:\Mouse-X-Fit-Project-hermes` on branch
-`hermes/review` (fix proposals on `hermes/<topic>`), writes findings to `reviews/YYYY-MM-DD-<topic>.md` there, and
+rules for every AI agent). It works in its own git worktree next to the repo folder, named like it with `-hermes`
+(`C:\Mouse-X-Fit-Project-hermes` on the desktop), on branch `hermes/review` (fix proposals on `hermes/<topic>`).
+`hermes/review` is on GitHub (2026-12-19) so both machines share it: `git pull` in the worktree before a Hermes run,
+push it afterwards when the owner agrees. Hermes itself (app, provider, key, sessions) is set up per machine:
+`docs/SETUP-notebook-TH.md` section 11. Hermes writes findings to `reviews/YYYY-MM-DD-<topic>.md` there, and
 never touches `main` or this checkout. That worktree has no `scans/` on purpose: hand photos must not reach its model.
 Read its findings with `git -C C:/Mouse-X-Fit-Project-hermes log --oneline -5` and the newest file under `reviews/`
 there. To review a PR, tell it the branch: it fetches and reviews `origin/main...origin/<branch>`. It cannot run `test_engine.py`, so check every finding against the code and the real scans before acting; fix
