@@ -1370,12 +1370,28 @@ function bendDeg(lm) {
   }
   return worst;
 }
+// Angle between the index and the little finger, knuckle to tip, in the image (degrees): how far the fingers are spread.
+function spreadDeg(lm) {
+  const a = v2(lm[5], lm[8]), b = v2(lm[17], lm[20]);
+  return Math.abs(Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])) * 180 / Math.PI;
+}
+// Spreading the fingers widens the hand at the knuckles (the muscles between the knuckles bulge, the bases of the index
+// and little finger swing out). On the owner's 29 palm-up scans hand width rose 0.10 mm per degree of spread, the same
+// frame by frame (0.094) as scan by scan (0.102): fingers spread 50-57° gave about 3-4 mm more than 25-30°. So hand
+// width is brought to a spread of SPREAD_REF (fingers relaxed, a little apart), which cut the scan-to-scan spread of
+// hand width from 1.34 to 0.81 mm (sd). Only measured on palm-up scans and one hand, inside 15-60°.
+const SPREAD_REF = 25, SPREAD_K = 0.10;
 
 // ------------------------------------------------------------------ per frame measurement
 const FH = {index: 8, middle: 8, ring: 7.5, little: 6.5, thumb: 9};   // height of each finger's centre line above the table (mm)
 function measureFrame(img, W, H, depth, conf, K, lm, up) {
+  // Which side of a right hand is in view: in image pixels (y down) the index knuckle turns one way from the little
+  // finger's knuckle around the wrist with the palm up and the other way with the back up. Checked on 33 scans: every
+  // frame of the palm-up ones but 8 of one early scan, and every frame of the two scans of the back of the hand.
+  const side = (lm[5][0] - lm[0][0]) * (lm[17][1] - lm[0][1]) - (lm[5][1] - lm[0][1]) * (lm[17][0] - lm[0][0]);
+  if ((side < 0) !== !!up) return {reject: up ? 'เห็นหลังมือ (หรือเป็นมือซ้าย) ต้องหงายฝ่ามือขวาขึ้น' : 'เห็นฝ่ามือ แต่ตั้งไว้เป็นคว่ำมือ'};
   const dw = depth.w, dh = depth.h, sx = W / dw, sy = H / dh;
-  const P3 = (i, j) => { const Z = depth.data[i * dw + j], u = (j + 0.5) * sx - 0.5, v = (i + 0.5) * sy - 0.5; return [(u - K[2]) / K[0] * Z, (v - K[3]) / K[1] * Z, Z]; };
+  const P3 =(i, j) => { const Z = depth.data[i * dw + j], u = (j + 0.5) * sx - 0.5, v = (i + 0.5) * sy - 0.5; return [(u - K[2]) / K[0] * Z, (v - K[3]) / K[1] * Z, Z]; };
   // table plane: the surface right around the fingers, where the hand rests. Points far away can be the floor
   // past the table edge, and points behind the wrist are the raised forearm, so neither is used.
   const span = len2(v2(lm[5], lm[17]));
@@ -1544,7 +1560,9 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
   for (const p of palmPoly) for (const f of [0.2, 0.4, 0.6]) palmPts.push(lerp2(cen, p, f));
   const hp = hSample(palmPts, 75);
   // LiDAR depth is far too coarse for fingers (they vanish into the table or pick up the palm), so finger heights
-  // are anatomical constants here and finger thickness comes later from the multi-angle fit
+  // are anatomical constants here. Checked 2026-12-19 on 19 palm-up scans (top of the proximal phalanx above the
+  // table, where the back of the finger lies on it): scan-to-scan sd 1.8-3.3 mm per finger against 0.3-0.5 mm for
+  // the measured widths, and the little finger read thicker than the index: no use as finger thickness.
   if (hp != null && (hp < 12 || hp > 50)) return {reject: 'มือไม่ได้วางราบบนโต๊ะ'};
   const tipH = ['index', 'middle', 'ring', 'little'].map(f => hSample([0.65, 0.75, 0.85].map(t => lerp2(lm[FINGERS[f][0]], lm[FINGERS[f][3]], t)), 50)).filter(x => x != null);
   if (tipH.length >= 3 && median(tipH) > 24) return {reject: 'มือไม่ได้วางราบบนโต๊ะ'};
@@ -1606,6 +1624,9 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
       const ah = (m[f + '_width'] || 2 * he) / 2, cs = obliqueCos(e, v2(lm[b], lm[t]), he, K, pl);
       w -= ah * (1 / Math.max(cs, 0.5) - 1);
     }
+    m._hw_raw = w;
+    m._spread = spreadDeg(lm);
+    if (up) w -= SPREAD_K * (Math.min(60, Math.max(15, m._spread)) - SPREAD_REF);
     m.hand_width = w;
     lines.push([e1, e2, 'W ' + w.toFixed(1)]);
   } else m.hand_width = null;
@@ -1613,7 +1634,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
 }
 
 // ------------------------------------------------------------------ metrics, table, drawing
-const METRICS = [['hand_length', 'ความยาวมือ', 'กลางรอยพับข้อมือถึงปลายนิ้วกลาง ด้านฝ่ามือ'], ['hand_width', 'ความกว้างมือ', 'ขอบด้านนิ้วชี้ถึงขอบด้านนิ้วก้อย ตรงแนวข้อโคนนิ้ว ไม่รวมนิ้วโป้ง']];
+const METRICS = [['hand_length', 'ความยาวมือ', 'กลางรอยพับข้อมือถึงปลายนิ้วกลาง ด้านฝ่ามือ'], ['hand_width', 'ความกว้างมือ', 'ขอบด้านนิ้วชี้ถึงขอบด้านนิ้วก้อย ตรงแนวข้อโคนนิ้ว ไม่รวมนิ้วโป้ง ปรับเป็นท่ากางนิ้วเล็กน้อย']];
 const GROUPS = [['ทั้งมือ', 0]];
 for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
   GROUPS.push([TH[f], METRICS.length]);
@@ -1678,11 +1699,13 @@ function summarize(results, up) {
     out[k] = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
   }
   // The wrist has several creases about 1 cm apart and frames can lock onto different ones, so the frames vote: each
-  // offers its clear valleys (at least half as deep as its deepest; fainter ones are often palm lines, which would make
+  // offers its clear valleys (at least 0.65 as deep as its deepest; fainter ones are often palm lines, which would make
   // the hand too short), and the crease nearest the palm (shortest length) that 40% of the offering frames, and at
   // least 3, share within 2 mm is the first crease. On the owner's 15 scans against tape: mean error 0.6 mm, at most
   // 1.2 mm, where one median per frame had been 5.8 mm long on a scan whose frames split between two creases.
-  const offers = lwFrames.map(r => (r.m._crease_cands || []).filter(c => c.rel >= 0.5)).filter(o => o.length);
+  // The bar was 0.5 until a scan (2026-12-19) where a palm line 10 mm into the heel of the palm, about half as deep as
+  // the crease, passed it in 6 of 13 frames and made the hand 11.6 mm short; 0.65 moves no other owner scan over 0.1 mm.
+  const offers = lwFrames.map(r => (r.m._crease_cands || []).filter(c => c.rel >= 0.65)).filter(o => o.length);
   const need = Math.max(3, 0.4 * offers.length);
   let crease = null;
   for (const first of offers.flat().map(c => c.L).sort((a, b) => a - b)) {
@@ -1706,12 +1729,14 @@ function summarize(results, up) {
     out.hand_length = {median: median(v), p25: pct(v, 25), p75: pct(v, 75), n: v.length};
     out._crease.used = true;
     out._crease.off = median(crease.map(c => c.off));
-  } else if (up) {
-    // palm-up without the crease: the tracker's wrist point can sit 2-3 cm up in the palm, so a length from it
-    // looks fine but is too short. Keep it only for checking and show no hand length.
+  } else {
+    // No crease: the tracker's wrist point is no place to measure from. Palm up it can sit 2-3 cm up in the palm; with
+    // the back of the hand up (no crease to see) it gave 4.4 mm too long on the owner's hand (2026-12-19). Keep the
+    // length only for checking and show none.
     out._hl_vision = out.hand_length;
     out.hand_length = null;
   }
+  out._down = !up;
   out._short = 0;
   out._mv = {};
   // Thickness and circumference: on a real hand the multi-angle fit came out 7-10 mm too thick, so it is kept only for
@@ -1753,6 +1778,7 @@ function combineRounds(sums) {
   if (!out.hand_length) out._hl_vision = (sums.find(s => s._hl_vision) || {})._hl_vision || null;
   out._short = Math.max(...sums.map(s => s._short || 0));
   out._mv = sums[0]._mv;
+  out._down = sums[0]._down;
   return out;
 }
 function renderTable(sum) {
@@ -1760,7 +1786,7 @@ function renderTable(sum) {
   METRICS.forEach(([k, label, how], i) => {
     while (g < GROUPS.length && GROUPS[g][1] === i) { html += `<tr class="grp"><td colspan="6">${esc(GROUPS[g][0])}</td></tr>`; g++; }
     const s = sum[k];
-    if (!s && k === 'hand_length' && sum._hl_vision) how = 'หารอยพับข้อมือไม่เจอ จึงยังไม่แสดงค่า: สแกนใหม่ในที่สว่าง ให้เห็นข้อมือชัด';
+    if (!s && k === 'hand_length' && sum._hl_vision) how = sum._down ? 'คว่ำมือแล้วไม่เห็นรอยพับข้อมือ จึงไม่แสดงค่า: สแกนแบบหงายมือ' : 'หารอยพับข้อมือไม่เจอ จึงยังไม่แสดงค่า: สแกนใหม่ในที่สว่าง ให้เห็นข้อมือชัด';
     if (!s && /_(thickness|circ)$/.test(k) && k !== 'palm_thickness') how =k.startsWith('thumb') ? 'ยังวัดนิ้วโป้งไม่ได้ เพราะนิ้วโป้งวางตะแคง' : 'วัดความกว้างนิ้วนี้ไม่ได้ เลยประมาณไม่ได้';
     html += `<tr data-v="${s ? s.median.toFixed(2) : ''}"><td class="lab"><b>${esc(label)}</b><div class="how">${esc(how)}</div></td>` +
       `<td class="v">${s ? s.median.toFixed(1) : '—'}</td><td class="v rng">${s ? s.p25.toFixed(1) + '–' + s.p75.toFixed(1) : ''}</td><td class="v n">${s ? s.n : 0}</td>` +
@@ -2038,7 +2064,7 @@ async function runScan(base) {
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
   window.__result = {summary: sum, frames: results.length, total: N, dist, rejects, up,
     rounds: perRound && perRound.map(p => ({round: p.round, hand_length: p.sum.hand_length && +p.sum.hand_length.median.toFixed(1), hand_width: p.sum.hand_width && +p.sum.hand_width.median.toFixed(1)})),
-    per: results.map(r => ({k: r.k, round: roundOf(r.k), d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1),
+    per: results.map(r => ({k: r.k, round: roundOf(r.k), d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1), Wraw: r.m._hw_raw && +r.m._hw_raw.toFixed(1), sp: r.m._spread && +r.m._spread.toFixed(1),
       len: (r.lines.find(l => /^Len/.test(l[2])) || []).slice(0, 2).map(p => p.map(v => +v.toFixed(1))),     // crease (or wrist) point, fingertip (px)
       L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
   $('out').style.display = 'block';

@@ -381,10 +381,17 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         let wristPt = hand[0], knuckle = hand[9]
         let wristInView = inFrame(CGPoint(x: wristPt.x + (wristPt.x - knuckle.x) * 0.45, y: wristPt.y + (wristPt.y - knuckle.y) * 0.45))
         let straight = ScanModel.bendDegrees(hand) <= 30
+        // The right side of the hand up (palm up: the wrist crease is what hand length is measured from), and the
+        // fingers only a little apart: spreading them widens the hand at the knuckles by about 0.1 mm a degree.
+        let rightSide = ScanModel.palmFacing(hand) == palmUp
+        let spread = ScanModel.spreadDegrees(hand)
+        let spreadOK = spread <= ScanModel.maxSpread
+        let sideHint = palmUp ? "หงายฝ่ามือขวาขึ้น ตอนนี้เห็นหลังมือ" : "คว่ำมือขวาลง ตอนนี้เห็นฝ่ามือ"
+        let spreadHint = String(format: "หุบนิ้วเข้าหน่อย (กางอยู่ %.0f°) ให้นิ้วห่างกันนิดเดียว พอไม่ติดกัน", spread)
         let guide = guidance(frame: frame, hand: hand, W: W, H: H)
         tilt = guide?.tilt ?? 0
         if let g = guide { lastZone = g.zone }
-        handReady = inside && wristInView && straight
+        handReady = inside && wristInView && straight && rightSide && spreadOK
         canCapture = handReady && guide != nil && tilt < 8
         if makingTemplate && triedEdge && canCapture {             // this frame was looked at for the hand's edge
             template = points
@@ -398,6 +405,8 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             if !inside { message = "ให้เห็นทั้งมือและข้อมือในจอ" }
             else if !wristInView { message = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ" }
             else if !straight { message = "เหยียดนิ้วให้ตรง แนบโต๊ะ" }
+            else if !rightSide { message = sideHint }
+            else if !spreadOK { message = spreadHint }
             else if guide == nil { message = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ" }
             else if let b = brightness, b < ScanModel.minBrightness, !torchOn { message = "มืดไป รอยพับข้อมือจะไม่ชัด กดปุ่ม ไฟฉาย หรือเปิดไฟห้อง" }
             else if template == nil {
@@ -416,6 +425,8 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         guard inside else { skip("hand out of view"); message = "ให้เห็นทั้งมือและข้อมือในจอ"; return }
         guard wristInView else { skip("wrist out of view"); message = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ"; return }
         guard straight else { skip("fingers bent"); message = "เหยียดนิ้วให้ตรง และให้มือนิ่ง"; return }
+        guard rightSide else { skip("wrong side up"); message = sideHint; return }
+        guard spreadOK else { skip("fingers spread"); message = spreadHint; return }
         if let b = brightness, b < ScanModel.minBrightness { skip("too dark"); message = "มืดไป เปิดไฟฉายหรือไฟห้องให้สว่างขึ้น"; return }
         guard case .normal = frame.camera.trackingState else { skip("phone moving fast"); message = "ขยับมือถือช้าลง"; return }
         guard let g = guide else { skip("no table"); message = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ"; return }
@@ -543,6 +554,21 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         guard !ys.isEmpty else { return nil }
         let table = ys.sorted()[ys.count / 2]
         return palm.y - table
+    }
+
+    /// Angle (degrees) between the index and the little finger, knuckle to tip: how far the fingers are spread
+    /// (spreadDeg in measure.js, which brings hand width to 25°). Over maxSpread the scan waits.
+    static let maxSpread = 40.0
+    static func spreadDegrees(_ lm: [CGPoint]) -> Double {
+        let a = CGPoint(x: lm[8].x - lm[5].x, y: lm[8].y - lm[5].y), b = CGPoint(x: lm[20].x - lm[17].x, y: lm[20].y - lm[17].y)
+        return abs(Double(atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y))) * 180 / .pi
+    }
+
+    /// True when a right hand shows its palm: in image pixels (y down) the index knuckle then turns one way from the
+    /// little finger's knuckle around the wrist, and the other way with the back of the hand up (as in measure.js).
+    static func palmFacing(_ lm: [CGPoint]) -> Bool {
+        let a = CGPoint(x: lm[5].x - lm[0].x, y: lm[5].y - lm[0].y), b = CGPoint(x: lm[17].x - lm[0].x, y: lm[17].y - lm[0].y)
+        return a.x * b.y - a.y * b.x < 0
     }
 
     /// Largest bend (degrees) between the first and the last part of the four fingers, as in the web page.

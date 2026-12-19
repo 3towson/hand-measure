@@ -25,7 +25,9 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `tools/shift_wrist.py` | Copies a scan with the wrist landmark moved toward the knuckles (what dim light does) to check the crease search. |
 | `tools/stray_to_app.py`, `tools/scan_diag.py` | Convert a Stray Scanner folder to the app format (needs mediapipe 0.10.21, Python ≤ 3.12, ffmpeg); per-frame plane/height diagnosis. |
 | `mat/`, `tools/make_mat.py` | Printable A4 measuring mat for scans without LiDAR: 20 ArUco markers (ARUCO_MIP_36h12, 22 mm) around the border; a pale palm patch in the middle that the palm must hide (nothing printed may lie next to the fingers: their edges are measured) and wrist ticks at the sides; `mat/hm-mat-a4.json` holds each marker's corners and the guides in mm (x right, y down the page toward the wrist). Current layout: v2. Read with js-aruco2 using `maxHammingDistance` ≈ 5. Never change a printed layout without bumping its version. Plan: `docs/PLAN-TH.md`, task 1B. |
-| `ios/` | SwiftUI + ARKit (sceneDepth) + Vision hand pose. `ScanView.swift`: camera, `HandGuide` (the user's own hand outline, taken with "ถ่ายกรอบมือ" with the phone straight above the hand: the real edge from Vision's subject cut-out, `ScanModel.handEdge`, kept to the area around the 21 points, or capsules along the points when that fails; it stays on screen through the scan so the phone keeps its distance), skeleton overlay, HUD. `ScanModel.swift`: outline capture and fit check (`fit`/`fitHint`: hand size on screen within ±15% of the outline, guidance only, frames are saved either way), live guidance (lifted-hand, wrist-in-view and brightness checks; the zone the phone leans toward is still worked out but only "center", under 8°, is saved), 3 rounds of 12 frames (`rounds`, `round`, `betweenRounds`: after each round the owner lifts the hand, puts it down again in the outline and presses "สแกนรอบ n"; "จบที่ n รอบ" ends early; every frame records its `round`), frame capture (a light tap per saved frame; why the other frames were not saved goes to `manifest.json` as `skipped`, "zone: reason" → count, which `test_engine.py` prints). Buttons sit in one column at the bottom left: the owner holds the phone in the left hand. Hand points are mapped to the screen with the camera view's own size (`CameraSCNView`). `ScanStore.swift`: saving and zipping scans. `ResultView.swift`: WKWebView loading engine.html via `hm://local/`. `project.yml` is XcodeGen. |
+| `ios/` | SwiftUI + ARKit (sceneDepth) + Vision hand pose. `ScanView.swift`: camera, `HandGuide` (the user's own hand outline, taken with "ถ่ายกรอบมือ" with the phone straight above the hand: the real edge from Vision's subject cut-out, `ScanModel.handEdge`, kept to the area around the 21 points, or capsules along the points when that fails; it stays on screen through the scan so the phone keeps its distance), skeleton overlay, HUD. `ScanModel.swift`: outline capture and fit check (`fit`/`fitHint`: hand size on screen within ±15% of the outline, guidance only, frames are saved either way), live guidance (lifted-hand, wrist-in-view, brightness, right-side-up and finger-spread ≤ 40° checks; the zone the phone leans toward is still worked out but only "center", under 8°, is saved), 3 rounds of 12 frames (`rounds`, `round`, `betweenRounds`: after each round the owner lifts the hand, puts it down again in the outline and presses "สแกนรอบ n"; "จบที่ n รอบ" ends early; every frame records its `round`), frame capture (a light tap per saved frame; why the other frames were not saved goes to `manifest.json` as `skipped`, "zone: reason" → count, which `test_engine.py` prints). Buttons sit in one column at the bottom left: the owner holds the phone in the left hand. Hand points are mapped to the screen with the camera view's own size (`CameraSCNView`). `ScanStore.swift`: saving and zipping scans. `ResultView.swift`: WKWebView loading engine.html via `hm://local/`. `project.yml` is XcodeGen. |
+| `ios/HandMeasure/FrontDepthView.swift` | EXPERIMENT (home screen → ทดลอง): records the front TrueDepth camera (640×480 colour + Float32 depth, calibration with lens-distortion tables, Vision hand points, phone tilt) with the phone held screen down over the palm-up hand, guided by Thai speech and taps, to `Documents/FrontScans/<date>/`. Nothing is measured on the phone yet. |
+| `tools/front_depth.py` | Reads a FrontScans folder: table plane around the hand, each finger's top above it (= thickness, palm up) per frame, frame-to-frame spread, a height profile across the middle finger. On a simulated scan: within +0.3 mm. |
 | `.github/workflows/ios.yml` | Builds an unsigned `HandMeasure.ipa` on macos-15 when `ios/**` changes; artifact `HandMeasure-ipa`. |
 | `scans/` | The owner's scans and tape values (`scans/tape.txt`: date, result key, mm). Git-ignored. |
 
@@ -77,6 +79,21 @@ deleted once both machines have switched to `main` (`git fetch origin`, `git swi
     mixed. Measuring to the crease line instead of the crease point (the standard definition) changes < 0.1 mm here.
     Next levers: a fixed posture (forearm flat in line, wrist straight, as anthropometric surveys do), averaging
     several placements, the printed mat (independent scale and a placement guide), a careful reference measurement.
+- Findings 2026-12-19 from the first 3-round scans (pull with `MSYS_NO_PATHCONV=1 pymobiledevice3 apps pull --documents
+  com.threetowson.handmeasure.H2U99YFYXU /Documents/Scans scans/<folder>` from Git Bash, else the path is mangled):
+  - Rounds of one scan agree within 1.1 mm, but the five palm-up 3-round scans average 1.2 mm longer than tape: every
+    round leans the same way, so averaging cannot remove it. Over 26 owner scans: mean +0.6, mean |error| 0.9, max 2.2 mm.
+  - Hand width follows finger spread (`spreadDeg`, index vs little finger): +0.10 mm per degree on 29 palm-up scans;
+    the owner spread 48–57° on these scans (the home screen said "spread the fingers"). `measureFrame` now brings hand
+    width to 25° (`SPREAD_REF`, `SPREAD_K`, palm-up only, spread clamped to 15–60°; raw value in `m._hw_raw`), and the
+    app waits while the spread is over 40° (`ScanModel.maxSpread`). Scan-to-scan sd of hand width 1.36 → 0.76 mm.
+    25° is a posture of our choosing; the standard hand breadth has the fingers together. Still no width reference.
+  - A palm line 10 mm into the heel of the palm won the crease vote in one scan (11.6 mm short): offers now need 0.65
+    of the deepest valley (was 0.5); no other owner scan moved over 0.1 mm.
+  - Back-of-hand scans: the tracker-wrist length was 4.4 mm long, so no scan without the crease shows hand length now
+    (palm-down too). `measureFrame` rejects frames showing the wrong side of a right hand (sign of the wrist→index ×
+    wrist→little knuckle cross product), and the app warns (`ScanModel.palmFacing`). A left hand palm-up reads as the
+    back of a right hand.
 - Mat (2026-12-17, simulated scan only): read in 15/15 frames, camera position within 0.06–0.94 mm of the truth,
   table plane within 0.13° and 0.2 mm of LiDAR. Not yet tried on a photo of the printed mat.
 - Works: Vision tracking + live guidance; crease detection on palm-up scans; width-based circumference
@@ -84,10 +101,13 @@ deleted once both machines have switched to `main` (`git fetch origin`, `git swi
 - Wrist crease: search runs 40 mm back from the tracker's wrist point (it drifts 2–3 cm into the palm in dim light).
   Palm-up scans without enough crease frames show no hand length instead of a too-short one.
 - Open issues:
-  1. Hand length vs tape: checked on 15 scans (see findings above). Hand width has no tape value yet.
+  1. Hand length vs tape: checked on 26 scans (see findings above), about +1 mm on the latest; how the tape value was
+     taken is not known yet. Hand width has no reference value yet (ask for one with the fingers as when scanning).
      Tape values are in `scans/tape.txt`; never copy them into tracked files (public repo).
   2. Wrist creases ~1 cm apart: handled by the crease vote in `summarize` (2026-12-17); watch new scans for frames that
      find only the second crease.
   3. Finger lengths vary 3–6 mm between scans (index/middle/ring), more for little finger and thumb.
   4. No thumb circumference yet (thumb cross-section is flatter; factor ≈ 0.91 from one hand).
+     Finger thickness must come from the camera alone (owner, 2026-12-19: no tape, no paper strip). LiDAR cannot
+     (see the comment in `measureFrame`); the front TrueDepth camera is being tried (`FrontDepthView.swift`).
   5. `CIRC_K` comes from one hand: more people (tape + scan) are needed.
