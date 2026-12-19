@@ -30,11 +30,16 @@ Product Backlog → `planning/AGENTS.md`.
 
 ## Branches and Pull Requests (everyone)
 
-- `main` is protected: nobody pushes to it. Start from an up-to-date `main`, make a branch named
-  `<name>/<backlog id>-<slug>` (e.g. `myra/E3-01-beast-x-v2`), commit, push the branch, open a Pull Request.
+- `main` is protected: nobody pushes to it.
+- **ไมร่า and บุ้งกี๋ have a personal branch each, `myra` and `bungkie`**: work there, merge `main` into it before
+  starting (`git merge main` / GitHub Desktop "Update from main"), commit and push as often as they like. When a piece
+  is ready, open a Pull Request from that branch into `main`; it is merged with a merge commit (not squash) and the
+  branch is kept. Never delete or force-push these branches; never make `myra/...` or `bungkie/...` branches (the
+  names clash).
+- **มอส** (the app, with Claude) uses one short branch per backlog item, `mos/<backlog id>-<slug>`, squash-merged and deleted.
 - PR title starts with the backlog id (`E3-01: …`); the body says what changed, how it was tested and which acceptance
   criteria it meets. Backlog ids and criteria are in the Product Backlog (`planning/out/`; ask มอส if it is not on main yet).
-- One backlog item per branch; keep branches short-lived. Stay in your person's folders unless they ask otherwise.
+- Stay in your person's folders unless they ask otherwise.
 - Never force-push, never merge, never delete other people's branches. Show the person the changes before you commit
   or push, and push only when they say so.
 
