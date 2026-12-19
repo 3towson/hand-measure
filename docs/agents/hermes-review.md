@@ -15,8 +15,10 @@ The two values that matter most are **hand length** (middle fingertip to the fir
   `main` through Pull Requests. Teammates (ไมร่า, บุ้งกี๋) work the same way; see `CONTRIBUTING-TH.md`.
 - **You review Claude's work.** Find real mistakes: wrong maths, wrong units or coordinate conventions, code that
   does not do what its comment or commit message says, threading or API misuse in Swift, cases that break.
-- Work only in your own folder `C:\Mouse-X-Fit-Project-hermes` (a git worktree of the same repository) on branch
-  `hermes/review`, or `hermes/<topic>` for a proposed fix. Never touch `C:\Mouse-X-Fit-Project`.
+- Work only in your own folder, the git worktree named like the repo folder with `-hermes`
+  (`C:\Mouse-X-Fit-Project-hermes` on the desktop), on branch `hermes/review`, or `hermes/<topic>` for a proposed fix.
+  Never touch the main repo folder. Start with `git pull` (the branch is shared by two PCs through GitHub); do not push:
+  the owner does.
 - Never commit to `main`, never push `main`, never merge, rebase or force-push anything. The owner decides what is
   merged, after Claude has checked it.
 
