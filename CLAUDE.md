@@ -32,7 +32,8 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `scans/` | The owner's scans and tape values (`scans/tape.txt`: date, result key, mm). Git-ignored. |
 
 Platforms are folders on one branch, not separate branches: one measuring code for all, one iOS app (LiDAR when the
-device has it, the mat otherwise), Android later in `android/`. Branches are only for short experiments.
+device has it, the mat otherwise), Android later in `android/`. Branches are only for short experiments and for the
+reviewers' `hermes/*` branches (below).
 `main` is the only working branch, for every platform. It also serves `index.html` on GitHub Pages, so every push to
 `main` changes the live web page. `ios-app` was the working branch until 2026-12-16: never push to it again; it is
 deleted once both machines have switched to `main` (`git fetch origin`, `git switch main`, `git pull`).
@@ -48,6 +49,16 @@ deleted once both machines have switched to `main` (`git fetch origin`, `git swi
    (`gh run list -L 3`, `gh run view <id> --log-failed`).
 4. Download the IPA: `gh run download <run-id> -n HandMeasure-ipa -D ipa` (then `ipa/HandMeasure.ipa`).
 5. The owner installs it with Sideloadly and scans. You cannot do these two steps.
+
+## Other AI agents (from 2026-12-19)
+
+Hermes Agent (Nous Research desktop app), running on a model API from the owner's professor, reviews Claude's work;
+its instructions are `AGENTS.md`. It works in its own git worktree `C:\Mouse-X-Fit-Project-hermes` on branch
+`hermes/review` (fix proposals on `hermes/<topic>`), writes findings to `reviews/YYYY-MM-DD-<topic>.md` there, and
+never touches `main` or this checkout. That worktree has no `scans/` on purpose: hand photos must not reach its model.
+Read its findings with `git -C C:/Mouse-X-Fit-Project-hermes log --oneline -5` and the newest file under `reviews/`
+there. It cannot run `test_engine.py`, so check every finding against the code and the real scans before acting; fix
+on `main` and name the finding in the commit message. Never merge or push a `hermes/*` branch without the owner.
 
 ## Rules
 
