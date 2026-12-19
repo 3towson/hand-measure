@@ -255,3 +255,29 @@ claude
 ถ้าลืม push แล้วไปแก้ไฟล์เดียวกันที่อีกเครื่อง โค้ดสองเวอร์ชันจะชนกัน (conflict) ถ้าเจอ ให้ Claude ช่วยรวม
 
 **ค่าสายวัด** เก็บใน `scans\tape.txt` หนึ่งบรรทัดต่อหนึ่งค่า: วันที่, ชื่อค่าแบบเดียวกับ `result.txt` ของแอป (เช่น `hand_length`), ค่าเป็น มม. และวิธีวัด ไฟล์นี้อยู่ใน `scans\` จึงไม่ขึ้น GitHub
+
+---
+
+## 11. Hermes (ตัวตรวจโค้ดและ bot วางแผน) บนอีกเครื่อง
+
+Hermes ไม่ซิงก์ข้ามเครื่อง: แอป, provider, คีย์ของอาจารย์, โปรเจกต์ และประวัติ session อยู่ในเครื่องที่ตั้งเท่านั้น
+ส่วนผลงาน (ผลรีวิวใน `reviews/`, backlog ใน `planning/out/`) อยู่ใน branch `hermes/review` บน GitHub ใช้ร่วมกันได้
+
+ตั้งครั้งเดียวต่อเครื่อง:
+
+1. ติดตั้ง **Hermes Agent** จาก Microsoft Store
+2. Edit models → Add provider: ชื่อ `Aj.Plenoi-group`, Base URL `https://openrouter.ai/api/v1`, API key ของอาจารย์
+   (**ใส่เอง** ห้ามส่งในแชท ห้ามใส่ในไฟล์ใน repo), โมเดล `openai/gpt-6-luna`, `deepseek/deepseek-v4.1-flash-1017`,
+   `z-ai/glm-5.3-flash`, `tencent/hy4-flash`, `nvidia/nemotron-3.5-super-vl:free` (คีย์เดียวกันสองเครื่องใช้เครดิตก้อนเดียวกัน)
+3. ปิดการ "ทบทวนตัวเอง" (self-improvement / background review) ในการตั้งค่า ประหยัดเครดิตได้ราว 1 ใน 4
+4. ให้ Claude สร้างโฟลเดอร์ของ Hermes ข้างโฟลเดอร์ repo (ในโฟลเดอร์ repo):
+
+       git fetch origin
+       git worktree add ..\hand-measure-hermes hermes/review
+
+   โฟลเดอร์นี้ไม่มี `scans\` ตั้งใจไว้ อย่าคัดลอกไฟล์สแกนเข้าไป (Hermes ส่งไฟล์ที่อ่านไปให้ AI ภายนอก)
+5. ใน Hermes: New project → Add folder → เลือกโฟลเดอร์ `hand-measure-hermes` → ในแถบซ้ายเลือก branch `hermes/review`
+   แล้วกด + เพื่อเปิด session ในโฟลเดอร์นั้น
+
+ใช้งาน: ก่อนสั่ง Hermes ให้ `git pull` ในโฟลเดอร์ของ Hermes, หลัง Hermes ทำเสร็จให้ Claude ตรวจผลแล้ว push branch
+`hermes/review` (เมื่อเจ้าของตกลง) · รีวิว: บอก Hermes ให้อ่าน `docs/agents/hermes-review.md` · ชุด bot วางแผน: `planning/AGENTS.md`
