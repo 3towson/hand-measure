@@ -29,26 +29,35 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `ios/HandMeasure/FrontDepthView.swift` | EXPERIMENT (home screen → ทดลอง): records the front TrueDepth camera (640×480 colour + Float32 depth, calibration with lens-distortion tables, Vision hand points, phone tilt) with the phone held screen down over the palm-up hand, guided by Thai speech and taps, to `Documents/FrontScans/<date>/`. Nothing is measured on the phone yet. |
 | `tools/front_depth.py` | Reads a FrontScans folder: lens distortion removed, table plane around the hand, cross-sections along each finger as the median over frames, each finger's top found in the depth profile (the depth map is offset from the colour image), only where the finger stands free of its neighbours. |
 | `planning/` | Scrum planning with Hermes bots (the professor asked for sprints and a Product Backlog): `BRIEF.md` (project, team, status, constraints: every bot reads it first; keep it current), `AGENTS.md` (the 8 bots' order, inputs, outputs, models), `bots/<nn-name>/SOUL.md` (one per bot: 01 feasibility, 02 users, 03 BMC, 04 tech & cost, 05 risk & PDPA, 06 product backlog, 07 QA, 08 sprint planner; 1, 3, 4, 6 are the professor's), `out/` (bot outputs), `make_backlog_xlsx.py` (outputs → `out/Product Backlog.xlsx`, needs openpyxl). |
+| `models/` | 3D models. `models/README.md`: units (glTF metres), axes (+Y up, +Z to the mouse's front), origin (centre of the base, on the table), size check against `spec.json` within 1 mm, no brand logos, `.blend` files stay in the team's Drive (git-ignored). `models/mouse/<slug>/`: one folder per mouse with `model.glb`, `spec.json`, `README.md` (beast-x-v2 and beast-x-mini-v2: ไมร่า; g-pro-x-superlight and viper-v3-pro: บุ้งกี๋). |
+| `CONTRIBUTING-TH.md` | The team's guide in Thai: GitHub Desktop, branch names, PR steps, who owns which folder, what never to commit. |
 | `.github/workflows/ios.yml` | Builds an unsigned `HandMeasure.ipa` on macos-15 when `ios/**` changes; artifact `HandMeasure-ipa`. |
 | `scans/` | The owner's scans and tape values (`scans/tape.txt`: date, result key, mm). Git-ignored. |
 
-Platforms are folders on one branch, not separate branches: one measuring code for all, one iOS app (LiDAR when the
-device has it, the mat otherwise), Android later in `android/`. Branches are only for short experiments and for the
-reviewers' `hermes/*` branches (below).
-`main` is the only working branch, for every platform. It also serves `index.html` on GitHub Pages, so every push to
-`main` changes the live web page. `ios-app` was the working branch until 2026-12-16: never push to it again; it is
-deleted once both machines have switched to `main` (`git fetch origin`, `git switch main`, `git pull`).
+Platforms are folders, not branches: one measuring code for all, one iOS app (LiDAR when the device has it, the mat
+otherwise), Android later in `android/`.
+**Branches (from 2026-12-19, three people):** `main` is protected: no direct pushes, every change comes through a Pull
+Request from a short branch named `<name>/<backlog id>-<slug>` (Claude works on `mos/...`, e.g. `mos/E2-02-mat-photo-test`;
+a change outside the backlog gets a plain slug, e.g. `mos/fix-round-count`), reviewed by Hermes or a teammate, then
+squash-merged and the branch deleted. One backlog item per branch; split big work into PRs that each stand on their own.
+`main` serves `index.html` on GitHub Pages, so a merge changes the live page. The team's guide: `CONTRIBUTING-TH.md`.
+The repo owner may merge his own PR without an approval (admin bypass) when no teammate is around; ask him first.
+`ios-app` was the working branch until 2026-12-16: never push to it again.
 
 ## Working loop
 
-0. `git pull` first. The owner switches between a desktop PC and a notebook; GitHub is the only link between them.
-   Not synced: `scans/` (with `tape.txt`), `ipa/`, Claude memory and chat history. Write what both machines need here.
+0. `git switch main && git pull` first. The owner switches between a desktop PC and a notebook; GitHub is the only
+   link between them. Not synced: `scans/` (with `tape.txt`), `ipa/`, Claude memory and chat history. Write what both
+   machines need here. Then `git switch -c mos/<id>-<slug>` (or go back to the open branch of that task).
 1. Change `web/measure.js` (measuring) and/or `ios/HandMeasure/*.swift` (app).
 2. `python tools/make_engine.py`, then `python tools/test_engine.py scans/<scan>` on every scan in `scans/`;
    compare with the previous numbers before and after the change.
-3. Commit and push to `main`. There is no Mac: Swift compiles only in GitHub Actions
-   (`gh run list -L 3`, `gh run view <id> --log-failed`).
-4. Download the IPA: `gh run download <run-id> -n HandMeasure-ipa -D ipa` (then `ipa/HandMeasure.ipa`).
+3. Commit and push the branch (ask the owner before pushing). There is no Mac: Swift compiles only in GitHub Actions,
+   which builds on a push to **any** branch that touches `ios/**` (`gh run list -b <branch> -L 3`,
+   `gh run view <id> --log-failed`), so the owner tests the branch's IPA before anything is merged.
+4. Download the IPA: `gh run download <run-id> -n HandMeasure-ipa -D ipa/<sha>`. When the task works: `gh pr create`
+   (title starts with the backlog id; body: what changed, how it was tested, the acceptance criteria met), have Hermes
+   review it, and merge with squash only when the owner says so.
 5. The owner installs it with Sideloadly and scans. You cannot do these two steps.
 
 ## Team (from 2026-12-19)
@@ -65,7 +74,7 @@ its instructions are `AGENTS.md`. It works in its own git worktree `C:\Mouse-X-F
 `hermes/review` (fix proposals on `hermes/<topic>`), writes findings to `reviews/YYYY-MM-DD-<topic>.md` there, and
 never touches `main` or this checkout. That worktree has no `scans/` on purpose: hand photos must not reach its model.
 Read its findings with `git -C C:/Mouse-X-Fit-Project-hermes log --oneline -5` and the newest file under `reviews/`
-there. It cannot run `test_engine.py`, so check every finding against the code and the real scans before acting; fix
+there. To review a PR, tell it the branch: it fetches and reviews `origin/main...origin/<branch>`. It cannot run `test_engine.py`, so check every finding against the code and the real scans before acting; fix
 on `main` and name the finding in the commit message. Never merge or push a `hermes/*` branch without the owner.
 The professor's key (OpenRouter, provider `Aj.Plenoi-group` in Hermes) has about US$10 for the whole group: reviews
 on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, chores on `z-ai/glm-5.3-flash`
