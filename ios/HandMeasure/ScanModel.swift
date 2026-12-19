@@ -382,7 +382,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         let wristInView = inFrame(CGPoint(x: wristPt.x + (wristPt.x - knuckle.x) * 0.45, y: wristPt.y + (wristPt.y - knuckle.y) * 0.45))
         let straight = ScanModel.bendDegrees(hand) <= 30
         // The right side of the hand up (palm up: the wrist crease is what hand length is measured from), and the
-        // fingers only a little apart: spreading them widens the hand at the knuckles by about 0.1 mm a degree.
+        // fingers not spread past the range measure.js corrects hand width over (about 0.1 mm a degree).
         let rightSide = ScanModel.palmFacing(hand) == palmUp
         let spread = ScanModel.spreadDegrees(hand)
         let spreadOK = spread <= ScanModel.maxSpread
@@ -557,8 +557,10 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     /// Angle (degrees) between the index and the little finger, knuckle to tip: how far the fingers are spread
-    /// (spreadDeg in measure.js, which brings hand width to 25°). Over maxSpread the scan waits.
-    static let maxSpread = 40.0
+    /// (spreadDeg in measure.js, which brings hand width to 25°). Over maxSpread the scan waits: 60°, the end of the
+    /// range that correction was measured on. 40° (2026-12-19) stopped the owner's relaxed hand (about 41°), and
+    /// bending the fingers was the only way past it.
+    static let maxSpread = 60.0
     static func spreadDegrees(_ lm: [CGPoint]) -> Double {
         let a = CGPoint(x: lm[8].x - lm[5].x, y: lm[8].y - lm[5].y), b = CGPoint(x: lm[20].x - lm[17].x, y: lm[20].y - lm[17].y)
         return abs(Double(atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y))) * 180 / .pi
