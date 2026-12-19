@@ -31,10 +31,10 @@ Product Backlog → `planning/AGENTS.md`.
 ## Branches and Pull Requests (everyone)
 
 - `main` is protected: nobody pushes to it.
-- **ไมร่า and บุ้งกี๋ have a personal branch each, `myra` and `bungkee`**: work there, merge `main` into it before
+- **ไมร่า and บุ้งกี๋ have a personal branch each, `myra` and `bungkie`**: work there, merge `main` into it before
   starting (`git merge main` / GitHub Desktop "Update from main"), commit and push as often as they like. When a piece
   is ready, open a Pull Request from that branch into `main`; it is merged with a merge commit (not squash) and the
-  branch is kept. Never delete or force-push these branches; never make `myra/...` or `bungkee/...` branches (the
+  branch is kept. Never delete or force-push these branches; never make `myra/...` or `bungkie/...` branches (the
   names clash).
 - **มอส** (the app, with Claude) uses one short branch per backlog item, `mos/<backlog id>-<slug>`, squash-merged and deleted.
 - PR title starts with the backlog id (`E3-01: …`); the body says what changed, how it was tested and which acceptance

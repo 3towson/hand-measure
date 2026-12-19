@@ -46,7 +46,7 @@ Request. Claude (มอส's app work) uses a short branch per backlog item, `mo
 `mos/E2-02-mat-photo-test`; a change outside the backlog gets a plain slug, e.g. `mos/fix-round-count`), reviewed by
 Hermes or a teammate, squash-merged, then deleted (`gh pr merge --squash --delete-branch`: the repo does not delete
 merged branches on its own, so the personal branches survive). ไมร่า and บุ้งกี๋ keep personal branches `myra` and
-`bungkee` (owner's choice, 2026-12-19): they push there freely and open PRs from them, merged with a **merge commit**
+`bungkie` (owner's choice, 2026-12-19): they push there freely and open PRs from them, merged with a **merge commit**
 (squash would make the next PR from the same branch conflict); never delete them.
 `main` serves `index.html` on GitHub Pages, so a merge changes the live page. The team's guide: `CONTRIBUTING-TH.md`.
 The repo owner may merge his own PR without an approval (admin bypass) when no teammate is around; ask him first.
