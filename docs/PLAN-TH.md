@@ -14,6 +14,14 @@
 3. Razer Viper V3 Pro
 4. WLmouse Beast X Mini V2
 
+## ทีมและการแบ่งงาน (2026-12-19)
+
+งานกลุ่ม 3 คน: **มอส** ทำแอปวัดมือให้แม่น (งาน 1, 1B) · **ไมร่า** ทำโมเดล 3D เมาส์ WLmouse Beast X V2 (medium) และ WLmouse Beast X Mini V2 · **บุ้งกี๋** ทำโมเดล 3D เมาส์ Logitech G Pro X Superlight และ Razer Viper V3 Pro (งาน 2 ยังไม่ได้เลือกวิธี) · งาน 3–6 ยังไม่ได้แบ่งคน
+
+ผลสุดท้าย: แอปและหน้าเว็บที่รับข้อมูลมือได้หลายแบบ (สแกน LiDAR, ถ่ายรูปบนแผ่นวัด) → มือ 3D จากค่าที่วัดได้ → จับเมาส์ 3D ในท่า palm, claw, fingertip → คะแนนความพอดี
+
+**ทำงานแบบ sprint (อาจารย์กำหนด):** Product Backlog ทำด้วย bot 8 ตัวใน Hermes ตาม `planning/AGENTS.md` (ข้อมูลตั้งต้นใน `planning/BRIEF.md`, คำสั่งแต่ละตัวใน `planning/bots/*/SOUL.md`) ได้ `planning/out/Product Backlog.xlsx` ด้วย `python planning/make_backlog_xlsx.py` · ก่อน Sprint Planning ทุกครั้ง อัปเดต BRIEF แล้วรัน bot 6 → 7 → 8
+
 ## เรื่องที่ยังไม่รู้ (เติมเมื่อรู้)
 
 - [ ] กำหนดส่ง และสิ่งที่ต้องส่ง (แอป, รายงาน, การนำเสนอ)

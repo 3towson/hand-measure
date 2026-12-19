@@ -28,6 +28,7 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `ios/` | SwiftUI + ARKit (sceneDepth) + Vision hand pose. `ScanView.swift`: camera, `HandGuide` (the user's own hand outline, taken with "ถ่ายกรอบมือ" with the phone straight above the hand: the real edge from Vision's subject cut-out, `ScanModel.handEdge`, kept to the area around the 21 points, or capsules along the points when that fails; it stays on screen through the scan so the phone keeps its distance), skeleton overlay, HUD. `ScanModel.swift`: outline capture and fit check (`fit`/`fitHint`: hand size on screen within ±15% of the outline, guidance only, frames are saved either way), live guidance (lifted-hand, wrist-in-view, brightness, right-side-up and finger-spread ≤ 60° checks; the zone the phone leans toward is still worked out but only "center", under 8°, is saved), 3 rounds of 12 frames (`rounds`, `round`, `betweenRounds`: after each round the owner lifts the hand, puts it down again in the outline and presses "สแกนรอบ n"; "จบที่ n รอบ" ends early; every frame records its `round`), frame capture (a light tap per saved frame; why the other frames were not saved goes to `manifest.json` as `skipped`, "zone: reason" → count, which `test_engine.py` prints). Buttons sit in one column at the bottom left: the owner holds the phone in the left hand. Hand points are mapped to the screen with the camera view's own size (`CameraSCNView`). `ScanStore.swift`: saving and zipping scans. `ResultView.swift`: WKWebView loading engine.html via `hm://local/`. `project.yml` is XcodeGen. |
 | `ios/HandMeasure/FrontDepthView.swift` | EXPERIMENT (home screen → ทดลอง): records the front TrueDepth camera (640×480 colour + Float32 depth, calibration with lens-distortion tables, Vision hand points, phone tilt) with the phone held screen down over the palm-up hand, guided by Thai speech and taps, to `Documents/FrontScans/<date>/`. Nothing is measured on the phone yet. |
 | `tools/front_depth.py` | Reads a FrontScans folder: lens distortion removed, table plane around the hand, cross-sections along each finger as the median over frames, each finger's top found in the depth profile (the depth map is offset from the colour image), only where the finger stands free of its neighbours. |
+| `planning/` | Scrum planning with Hermes bots (the professor asked for sprints and a Product Backlog): `BRIEF.md` (project, team, status, constraints: every bot reads it first; keep it current), `AGENTS.md` (the 8 bots' order, inputs, outputs, models), `bots/<nn-name>/SOUL.md` (one per bot: 01 feasibility, 02 users, 03 BMC, 04 tech & cost, 05 risk & PDPA, 06 product backlog, 07 QA, 08 sprint planner; 1, 3, 4, 6 are the professor's), `out/` (bot outputs), `make_backlog_xlsx.py` (outputs → `out/Product Backlog.xlsx`, needs openpyxl). |
 | `.github/workflows/ios.yml` | Builds an unsigned `HandMeasure.ipa` on macos-15 when `ios/**` changes; artifact `HandMeasure-ipa`. |
 | `scans/` | The owner's scans and tape values (`scans/tape.txt`: date, result key, mm). Git-ignored. |
 
@@ -49,6 +50,13 @@ deleted once both machines have switched to `main` (`git fetch origin`, `git swi
    (`gh run list -L 3`, `gh run view <id> --log-failed`).
 4. Download the IPA: `gh run download <run-id> -n HandMeasure-ipa -D ipa` (then `ipa/HandMeasure.ipa`).
 5. The owner installs it with Sideloadly and scans. You cannot do these two steps.
+
+## Team (from 2026-12-19)
+
+A group of three: มอส builds the measuring app (the work in this repo so far); ไมร่า makes the 3D models of the WLmouse Beast X V2 (medium)
+and Beast X Mini V2; บุ้งกี๋ those of the Logitech G Pro X Superlight and Razer Viper V3 Pro (method not chosen yet).
+Later work (3D hand from the measurements, the three grips, app + web taking a scan or a photo, tests) is not assigned.
+The team works in sprints from a Product Backlog made by the bots in `planning/`.
 
 ## Other AI agents (from 2026-12-19)
 
