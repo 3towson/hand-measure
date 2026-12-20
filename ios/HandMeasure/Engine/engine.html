@@ -2007,6 +2007,14 @@ const CARD_OBJ = [[0, 0], [CARD.w, 0], [CARD.w, CARD.h], [0, CARD.h]];
 // Largest corner misfit of the card's pose (rms, in mm on the card) before a frame is refused: a guessed focal length
 // alone leaves some, a bent or half-hidden card more.
 const CARD_RMS_MM = 1.5;
+// The card must stand upright on the palm (its long side along the hand): lying across it, the 85.6 mm side covers
+// both edges of the hand at the knuckles, where hand width is measured. Largest angle, in degrees, from the hand's axis.
+const CARD_UPRIGHT_DEG = 30;
+// Angle (0-90 degrees) between the card's long side and the hand's axis (wrist to middle knuckle) in the image.
+function cardAxisDeg(corners, lm) {
+  const a = unit2(v2(corners[0], corners[1])), h = unit2(v2(lm[0], lm[9]));
+  return Math.acos(Math.min(1, Math.abs(a[0] * h[0] + a[1] * h[1]))) * 180 / Math.PI;
+}
 
 const lineX = (a, b) => {                                       // intersection of lines {c, s, r}: x c + y s = r
   const det = a.c * b.s - a.s * b.c;
@@ -2389,6 +2397,7 @@ async function scanFromFrames(man, file) {
       const K = focal ? [focal.f, focal.f, fr.K[2], fr.K[3]] : fr.K, cp = cardPose(ch.card.corners, K);
       const cc = ch.card.corners, ax = unit2(v2(ch.lm[0], ch.lm[9])), mmpx = CARD.w / ((len2(v2(cc[0], cc[1])) + len2(v2(cc[2], cc[3]))) / 2);
       if (!cp || cp.rms * mmpx > CARD_RMS_MM) { bump('บัตรผิดรูป'); continue; }
+      if (cardAxisDeg(cc, ch.lm) > CARD_UPRIGHT_DEG) { bump('บัตรไม่ตั้งตรง'); continue; }   // lying across, it hides the hand's edges
       // the crease search runs 12 mm past the tracker's wrist point toward the fingers: the card must stay beyond it
       if (Math.min(...cc.map(p => dot([...v2(ch.lm[0], p), 0], [...ax, 0]))) * mmpx < 14) { bump('บัตรใกล้ข้อมือเกินไป'); continue; }
       await grab(fr);

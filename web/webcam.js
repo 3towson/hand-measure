@@ -35,10 +35,15 @@
   function check(lm, img) {
     const mg = 0.01 * W;
     if (lm.some(p => p[0] < mg || p[0] > W - mg || p[1] < mg || p[1] > H - mg)) return {msg: 'ให้เห็นทั้งมือและข้อมืออยู่ในภาพ'};
+    // the wrist crease lies at or below the tracker's wrist point (the search runs 40 mm back from it): the forearm just
+    // below the wrist must be in the picture too; 0.35 of wrist-to-middle-knuckle is about 30 mm
+    const below = [lm[0][0] - 0.35 * (lm[9][0] - lm[0][0]), lm[0][1] - 0.35 * (lm[9][1] - lm[0][1])];
+    if (below[0] < mg || below[0] > W - mg || below[1] < mg || below[1] > H - mg) return {msg: 'ให้เห็นข้อมือและแขนใต้ข้อมือด้วย (ก้มกล้องลง หรือยกมือให้สูงขึ้น)'};
     if (bendDeg(lm) > 30) return {msg: 'เหยียดนิ้วให้ตรง'};
     if (spreadDeg(lm) > 60) return {msg: 'หุบนิ้วลงหน่อย ให้ห่างกันนิดเดียว'};
     const card = findCard(img, W, H, lm);
     if (!card) return {msg: 'กดบัตรแนบกลางฝ่ามือ หันด้านหลังบัตรเข้ากล้อง'};
+    if (cardAxisDeg(card.corners, lm) > CARD_UPRIGHT_DEG) return {msg: 'วางบัตรแนวตั้ง ด้านยาวไปตามแนวนิ้ว อย่าวางขวางโคนนิ้ว', card};
     const cp = cardPose(card.corners, K0), cc = card.corners;
     const ax = unit2(v2(lm[0], lm[9])), mmpx = CARD.w / ((len2(v2(cc[0], cc[1])) + len2(v2(cc[2], cc[3]))) / 2);
     if (!cp || cp.rms * mmpx > CARD_RMS_MM) return {msg: 'กดบัตรให้แนบฝ่ามือ ให้เห็นขอบบัตรทั้งสี่ด้าน', card};

@@ -13,13 +13,15 @@ async function loadFrame(base, man, fr) {
 }
 // Draw an ID-1 card (white back, black magnetic stripe, grey signature panel, rounded corners) lying on the plane
 // at height hp above the table plane pl, upright on the palm as the webcam page asks: long side along the hand,
-// centred on the wrist point -> middle knuckle line, its near edge 20 mm past the wrist point. 3x3 samples per pixel,
-// then a light blur like a camera's. Returns the new image and the true (sharp) corners in pixels.
-function drawCard(img, W, H, K, pl, hp, lm) {
+// centred on the wrist point -> middle knuckle line, its near edge 20 mm past the wrist point; with across, lying
+// across the palm instead, centred 65 mm past the wrist point (the wrong way the page must refuse). 3x3 samples per
+// pixel, then a light blur like a camera's. Returns the new image and the true (sharp) corners in pixels.
+function drawCard(img, W, H, K, pl, hp, lm, across) {
   const out = new Uint8ClampedArray(img), W0 = to3d(lm[0], hp, K, pl);
   const A = sub(to3d(lm[9], hp, K, pl), W0), a0 = sub(A, pl.n.map(x => x * dot(pl.n, A)));
-  const u = a0.map(x => x / norm(a0)), v0 = cross(pl.n, u), v = v0.map(x => x / norm(v0)), r = 3.18;
-  const P = W0.map((x, i) => x + u[i] * (20 + CARD.w / 2));
+  const h = a0.map(x => x / norm(a0)), v0 = cross(pl.n, h), hv = v0.map(x => x / norm(v0)), r = 3.18;
+  const u = across ? hv : h, v = across ? h : hv;                        // u: the card's long side, v: its short side
+  const P = W0.map((x, i) => x + h[i] * (across ? 65 : 20 + CARD.w / 2));
   const at = (X, Y) => [0, 1, 2].map(i => P[i] + u[i] * (X - CARD.w / 2) + v[i] * (Y - CARD.h / 2));
   const proj = Q => [K[0] * Q[0] / Q[2] + K[2], K[1] * Q[1] / Q[2] + K[3]];
   const corners = [[0, 0], [CARD.w, 0], [CARD.w, CARD.h], [0, CARD.h]].map(([X, Y]) => proj(at(X, Y)));
@@ -66,6 +68,10 @@ window.testScan = async (base, maxFrames) => {
     const card = findCard(d.img, f.W, f.H, lm);
     if (!card) { row.card = null; rows.push(row); continue; }
     row.cornerErr = +Math.max(...card.corners.map(p => Math.min(...d.corners.map(q => len2(v2(p, q)))))).toFixed(2);
+    // the page's upright check: the upright card must pass it, the same card lying across the palm must not
+    row.upDeg = +cardAxisDeg(card.corners, lm).toFixed(1);
+    const across = findCard(drawCard(f.img, f.W, f.H, K, pl, hp, lm, true).img, f.W, f.H, lm);
+    row.acrossDeg = across ? +cardAxisDeg(across.corners, lm).toFixed(1) : null;
     const run = (Kx, T) => {
       const cp = cardPose(card.corners, Kx);
       if (!cp) return null;

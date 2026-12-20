@@ -11,6 +11,14 @@ const CARD_OBJ = [[0, 0], [CARD.w, 0], [CARD.w, CARD.h], [0, CARD.h]];
 // Largest corner misfit of the card's pose (rms, in mm on the card) before a frame is refused: a guessed focal length
 // alone leaves some, a bent or half-hidden card more.
 const CARD_RMS_MM = 1.5;
+// The card must stand upright on the palm (its long side along the hand): lying across it, the 85.6 mm side covers
+// both edges of the hand at the knuckles, where hand width is measured. Largest angle, in degrees, from the hand's axis.
+const CARD_UPRIGHT_DEG = 30;
+// Angle (0-90 degrees) between the card's long side and the hand's axis (wrist to middle knuckle) in the image.
+function cardAxisDeg(corners, lm) {
+  const a = unit2(v2(corners[0], corners[1])), h = unit2(v2(lm[0], lm[9]));
+  return Math.acos(Math.min(1, Math.abs(a[0] * h[0] + a[1] * h[1]))) * 180 / Math.PI;
+}
 
 const lineX = (a, b) => {                                       // intersection of lines {c, s, r}: x c + y s = r
   const det = a.c * b.s - a.s * b.c;

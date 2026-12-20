@@ -123,6 +123,7 @@ async function scanFromFrames(man, file) {
       const K = focal ? [focal.f, focal.f, fr.K[2], fr.K[3]] : fr.K, cp = cardPose(ch.card.corners, K);
       const cc = ch.card.corners, ax = unit2(v2(ch.lm[0], ch.lm[9])), mmpx = CARD.w / ((len2(v2(cc[0], cc[1])) + len2(v2(cc[2], cc[3]))) / 2);
       if (!cp || cp.rms * mmpx > CARD_RMS_MM) { bump('บัตรผิดรูป'); continue; }
+      if (cardAxisDeg(cc, ch.lm) > CARD_UPRIGHT_DEG) { bump('บัตรไม่ตั้งตรง'); continue; }   // lying across, it hides the hand's edges
       // the crease search runs 12 mm past the tracker's wrist point toward the fingers: the card must stay beyond it
       if (Math.min(...cc.map(p => dot([...v2(ch.lm[0], p), 0], [...ax, 0]))) * mmpx < 14) { bump('บัตรใกล้ข้อมือเกินไป'); continue; }
       await grab(fr);
