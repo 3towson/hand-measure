@@ -51,6 +51,10 @@ def main(paths, frames):
     if found:
         ce = [r['cornerErr'] for r in found]
         print(f'worst corner error per frame (px): median {st.median(ce):.2f}, max {max(ce):.2f}')
+        up = [r['upDeg'] for r in found]
+        ac = [r['acrossDeg'] for r in found if r.get('acrossDeg') is not None]
+        print(f'card vs hand axis (page refuses over 30°): upright max {max(up):.1f}°; lying across: found in '
+              f'{len(ac)}/{len(found)}' + (f', min {min(ac):.1f}°' if ac else ''))
     for way in ('exactT', 'cardT30', 'guessK'):
         for key, name in (('L', 'hand length'), ('W', 'hand width')):
             d = [r[way][key] - r['lidar'][key] for r in found if r.get(way) and r[way].get(key) and r['lidar'].get(key)]
