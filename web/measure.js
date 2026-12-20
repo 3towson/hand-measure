@@ -491,6 +491,31 @@ function combineRounds(sums) {
   out._down = sums[0]._down;
   return out;
 }
+// Hand values typed in by the user, for anyone without LiDAR or the printed mat (backlog E1-04): hand length and hand
+// width only, the two values that matter most. The summary has the same shape as summarize's, so whatever reads a scan
+// result (the 3D hand, the fit score) reads this one too; every other value is null, as on a scan that could not
+// measure it. The limits are wide on purpose: they catch typing errors (centimetres for millimetres, swapped boxes),
+// not unusual hands; adult hands are roughly 160-210 mm long and 70-100 mm wide at the knuckles.
+const MANUAL_LIMITS = {hand_length: [120, 250], hand_width: [50, 130]};
+function manualHand(input) {
+  const errors = {}, vals = {};
+  for (const [k, [lo, hi]] of Object.entries(MANUAL_LIMITS)) {
+    const label = METRICS.find(m => m[0] === k)[1], raw = input[k] == null ? '' : String(input[k]).trim().replace(',', '.');
+    const x = raw === '' ? NaN : Number(raw);
+    if (raw === '') errors[k] = `ใส่${label}`;
+    else if (!isFinite(x)) errors[k] = 'ใส่เป็นตัวเลข';
+    else if (x <= 0) errors[k] = 'ต้องมากกว่า 0';
+    else if (x < lo || x > hi) errors[k] = `${label}ต้องอยู่ระหว่าง ${lo}–${hi} มม.` +
+      (x * 10 >= lo && x * 10 <= hi ? ` ถ้าวัดเป็นเซนติเมตร ให้คูณ 10 (${x} ซม. = ${+(x * 10).toFixed(1)} มม.)` : '');
+    else vals[k] = Math.round(x * 10) / 10;
+  }
+  if (!Object.keys(errors).length && !(vals.hand_width / vals.hand_length >= 0.3 && vals.hand_width / vals.hand_length <= 0.65))
+    errors.hand_width = 'ความกว้างมือไม่เข้ากับความยาวมือ (ปกติราวครึ่งหนึ่งของความยาว) ใส่สลับช่องหรือเปล่า';
+  if (Object.keys(errors).length) return {errors};
+  const summary = {};
+  for (const [k] of METRICS) summary[k] = k in vals ? {median: vals[k], p25: vals[k], p75: vals[k], n: 1, manual: true} : null;
+  return {summary};
+}
 function renderTable(sum) {
   let html = '', g = 0;
   METRICS.forEach(([k, label, how], i) => {
