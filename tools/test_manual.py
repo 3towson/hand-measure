@@ -85,6 +85,23 @@ def main():
         if cleared or not res or res['source'] != 'manual' or res['summary']['hand_length']['median'] != 185 \
                 or res['summary']['hand_width']['median'] != 85:
             fails.append('form accepts')
+        # editing a box after a good result drops that result; a bad value submitted then leaves none either
+        pg.fill('#mLen', '18.5')
+        edited = pg.evaluate('() => window.__result || null')
+        pg.click('#manualForm button')
+        stale = pg.evaluate('() => window.__result || null')
+        print('form, 185 / 85 then 18.5 / 85:', edited, stale)
+        if edited or stale:
+            fails.append('old result dropped')
+        # a scan's result is not dropped by editing the form
+        pg.evaluate('() => { window.__result = {source: "scan"}; }')
+        pg.fill('#mLen', '190')
+        pg.fill('#mWid', '1')
+        pg.click('#manualForm button')
+        kept = pg.evaluate('() => window.__result && window.__result.source')
+        print('form, scan result then 190 / 1:', kept)
+        if kept != 'scan':
+            fails.append('scan result kept')
         if errors:
             fails.append('page errors')
             print('page errors:', errors)
