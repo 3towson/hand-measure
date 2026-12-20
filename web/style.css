@@ -24,6 +24,12 @@ header p{margin:0;max-width:62ch;color:#cfe0d6}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;width:0;background:var(--yel);transition:width .3s}
 #status{color:var(--mute);margin-top:8px;font-size:15px}
+header a{color:var(--yel)}
+.manual{display:flex;flex-wrap:wrap;gap:14px 24px;margin-top:10px}.manual .go{flex-basis:100%}
+.field{display:flex;flex-direction:column;gap:4px;flex:1 1 240px;max-width:360px}.field label{font-weight:600}
+.field input{font:18px 'IBM Plex Mono',monospace;padding:10px 12px;min-height:48px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink)}
+.field input[aria-invalid]{border:2px solid var(--bad)}
+.err{color:var(--bad);font-size:14px;font-weight:600}.err:empty{display:none}
 details{margin-top:6px}summary{cursor:pointer;font-weight:600;min-height:32px}
 ol{margin:8px 0 0;padding-inline-start:22px}li{margin:4px 0}
 #out{display:none}
