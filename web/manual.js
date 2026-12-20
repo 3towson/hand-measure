@@ -9,12 +9,15 @@
     err.textContent = msg || '';
     if (msg) box.setAttribute('aria-invalid', 'true'); else box.removeAttribute('aria-invalid');
   };
-  for (const [k, box] of Object.entries(boxes)) box.addEventListener('input', () => { show(k, ''); out.textContent = ''; });
+  // Once a box is edited, an earlier typed-in result no longer matches the boxes: drop it (a scan's result stays).
+  const drop = () => { if (window.__result && window.__result.source === 'manual') window.__result = null; };
+  for (const [k, box] of Object.entries(boxes)) box.addEventListener('input', () => { show(k, ''); out.textContent = ''; drop(); });
   form.addEventListener('submit', e => {
     e.preventDefault();
     const r = manualHand({hand_length: boxes.hand_length.value, hand_width: boxes.hand_width.value});
     for (const k of Object.keys(boxes)) show(k, r.errors && r.errors[k]);
     if (r.errors) {
+      drop();
       out.textContent = 'ยังไม่ได้ใช้ค่านี้ แก้ช่องที่มีข้อความสีแดงก่อน';
       boxes[Object.keys(boxes).find(k => r.errors[k])].focus();
       return;
