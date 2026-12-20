@@ -33,6 +33,8 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .bar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;width:0;background:var(--yel);transition:width .3s}
 #status{color:var(--mute);margin-top:8px;font-size:15px}
 header a{color:var(--yel)}
+.cam{position:relative;background:#000;border-radius:12px;overflow:hidden;margin-top:14px;max-width:960px}.cam[hidden]{display:none}
+.cam video,.cam canvas{display:block;width:100%;height:auto;transform:scaleX(-1)}.cam canvas{position:absolute;inset:0;height:100%}
 .manual{display:flex;flex-wrap:wrap;gap:14px 24px;margin-top:10px}.manual .go{flex-basis:100%}
 .field{display:flex;flex-direction:column;gap:4px;flex:1 1 240px;max-width:360px}.field label{font-weight:600}
 .field input{font:18px 'IBM Plex Mono',monospace;padding:10px 12px;min-height:48px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink)}
@@ -1390,13 +1392,21 @@ const SPREAD_REF = 25, SPREAD_K = 0.10;
 
 // ------------------------------------------------------------------ per frame measurement
 const FH = {index: 8, middle: 8, ring: 7.5, little: 6.5, thumb: 9};   // height of each finger's centre line above the table (mm)
-function measureFrame(img, W, H, depth, conf, K, lm, up) {
+// Without LiDAR: height of the palm-side wrist crease above the table (the back of the hand). LiDAR read 42 mm (median
+// of 69 frames, quartiles 41.5-42.9) on the owner's 14 latest scans; with LiDAR's 35 mm fallback a card frame came out
+// 1.3 mm long. From one hand: wrists of other sizes will be off by a few mm, about 0.2 mm of hand length per mm.
+const CREASE_H_NO_DEPTH = 42;
+// Without LiDAR (depth null), opt.plane gives the table plane instead (the back of the hand, from a card on the palm:
+// web/card.js) and opt.exclude the card's outline, which is neither hand nor background; heights above the table are
+// then the anatomical constants below, and there is no palm thickness.
+function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // Which side of a right hand is in view: in image pixels (y down) the index knuckle turns one way from the little
   // finger's knuckle around the wrist with the palm up and the other way with the back up. Checked on 33 scans: every
   // frame of the palm-up ones but 8 of one early scan, and every frame of the two scans of the back of the hand.
   const side = (lm[5][0] - lm[0][0]) * (lm[17][1] - lm[0][1]) - (lm[5][1] - lm[0][1]) * (lm[17][0] - lm[0][0]);
   if ((side < 0) !== !!up) return {reject: up ? 'เห็นหลังมือ (หรือเป็นมือซ้าย) ต้องหงายฝ่ามือขวาขึ้น' : 'เห็นฝ่ามือ แต่ตั้งไว้เป็นคว่ำมือ'};
-  const dw = depth.w, dh = depth.h, sx = W / dw, sy = H / dh;
+  const hasDepth = !!depth, ex = opt && opt.exclude;
+  const dw = hasDepth ? depth.w : W, dh = hasDepth ? depth.h : H, sx = W / dw, sy = H / dh;
   const P3 =(i, j) => { const Z = depth.data[i * dw + j], u = (j + 0.5) * sx - 0.5, v = (i + 0.5) * sy - 0.5; return [(u - K[2]) / K[0] * Z, (v - K[3]) / K[1] * Z, Z]; };
   // table plane: the surface right around the fingers, where the hand rests. Points far away can be the floor
   // past the table edge, and points behind the wrist are the raised forearm, so neither is used.
@@ -1408,7 +1418,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
   const fingerPts = []; for (let k = 1; k <= 20; k++) fingerPts.push(lm[k]);
   for (const id of [[3, 4], [7, 8], [11, 12], [15, 16], [19, 20]]) { const a = lm[id[0]], b = lm[id[1]]; fingerPts.push([b[0] + (b[0] - a[0]) * 0.8, b[1] + (b[1] - a[1]) * 0.8]); }
   const near = [], far = [];
-  for (let i = 0; i < dh; i += 2) for (let j = 0; j < dw; j += 2) {
+  if (hasDepth) for (let i = 0; i < dh; i += 2) for (let j = 0; j < dw; j += 2) {
     const Z = depth.data[i * dw + j];
     if (Z < 100 || Z > 1500 || (conf && conf.data[i * dw + j] < 2)) continue;
     const u = (j + 0.5) * sx, v = (i + 0.5) * sy, q = [u, v];
@@ -1418,17 +1428,17 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
     let dmin = 1e9; for (const f of fingerPts) dmin = Math.min(dmin, Math.hypot(u - f[0], v - f[1]));
     if (dmin > 0.3 * span && dmin < 1.3 * span) near.push(P3(i, j));
   }
-  const pl = fitPlane(near.length >= 120 ? near : far);
+  const pl = hasDepth ? fitPlane(near.length >= 120 ? near : far) : opt.plane;
   if (!pl) return {reject: 'หาพื้นโต๊ะไม่เจอ'};
   const tilt = Math.acos(Math.abs(pl.n[2])) * 180 / Math.PI;
   if (tilt > 35) return {reject: 'กล้องเอียงเกินไป'};
-  const height = new Float32Array(dw * dh);
-  for (let i = 0; i < dh; i++) for (let j = 0; j < dw; j++) {
+  const height = hasDepth ? new Float32Array(dw * dh) : null;
+  if (hasDepth) for (let i = 0; i < dh; i++) for (let j = 0; j < dw; j++) {
     const Z = depth.data[i * dw + j];
     height[i * dw + j] = (Z > 100 && Z < 1500) ? dot(pl.n, P3(i, j)) + pl.d : 0;
   }
-  const hAt = (x, y) => { const j = Math.floor((x + 0.5) / sx), i = Math.floor((y + 0.5) / sy); return (i >= 0 && j >= 0 && i < dh && j < dw) ? height[i * dw + j] : 0; };
-  const hSample = (list, q) => { const v = []; for (const p of list) { const j = Math.floor((p[0] + 0.5) / sx), i = Math.floor((p[1] + 0.5) / sy); if (i >= 0 && j >= 0 && i < dh && j < dw && (!conf || conf.data[i * dw + j] >= 1)) v.push(height[i * dw + j]); } return v.length >= 3 ? pct(v, q) : null; };
+  const hAt = (x, y) => { if (!hasDepth) return 0; const j = Math.floor((x + 0.5) / sx), i = Math.floor((y + 0.5) / sy); return (i >= 0 && j >= 0 && i < dh && j < dw) ? height[i * dw + j] : 0; };
+  const hSample = (list, q) => { if (!hasDepth) return null; const v = []; for (const p of list) { const j = Math.floor((p[0] + 0.5) / sx), i = Math.floor((p[1] + 0.5) / sy); if (i >= 0 && j >= 0 && i < dh && j < dw && (!conf || conf.data[i * dw + j] >= 1)) v.push(height[i * dw + j]); } return v.length >= 3 ? pct(v, q) : null; };
 
   // colour model + hand mask on a downscaled region of interest
   const fw = span / 3.3;
@@ -1446,6 +1456,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
   const skin = [], bg = [];
   for (let k = 0; k < 4000; k++) {
     const x = (Math.random() * mw) | 0, y = (Math.random() * mh) | 0, X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, d = distSeg([X, Y]), c = lab.subarray((y * mw + x) * 3, (y * mw + x) * 3 + 3);
+    if (ex && inPoly([X, Y], ex)) continue;
     if (d < 0.18 * fw) skin.push([...c]); else if (d > 1.3 * fw && hAt(X, Y) < 1.5) bg.push([...c]);
   }
   if (skin.length < 30 || bg.length < 30) return {reject: 'แยกมือจากพื้นหลังไม่ได้'};
@@ -1453,17 +1464,23 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
   const S = stats(skin), B = stats(bg);
   const score = (c, M) => (c[0] - M.m[0]) ** 2 / M.v[0] + (c[1] - M.m[1]) ** 2 / M.v[1] + (c[2] - M.m[2]) ** 2 / M.v[2] + Math.log(M.v[0] * M.v[1] * M.v[2]);
   let mask = new Uint8Array(mw * mh);
+  const onCard = ex ? new Uint8Array(mw * mh) : null;          // the card's pixels: not hand, but the hand goes on under it
   for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
     const o = y * mw + x, c = lab.subarray(o * 3, o * 3 + 3), X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, h = hAt(X, Y);
     let d = score(c, B) - score(c, S);
-    if (h > 5) d += 2; else if (h < 0.8) d -= 2;
-    mask[o] = d > 0 ? 1 : 0;
+    if (hasDepth) { if (h > 5) d += 2; else if (h < 0.8) d -= 2; }
+    if (ex && inPoly([X, Y], ex)) onCard[o] = 1;
+    mask[o] = d > 0 && !(onCard && onCard[o]) ? 1 : 0;
   }
   // keep the component that holds the palm, close tiny gaps
-  const keep = new Uint8Array(mw * mh), st = [];
-  const sx0 = Math.round((cen[0] - X0) * s), sy0 = Math.round((cen[1] - Y0) * s);
-  if (sx0 >= 0 && sy0 >= 0 && sx0 < mw && sy0 < mh && mask[sy0 * mw + sx0]) st.push(sy0 * mw + sx0);
-  while (st.length) { const o = st.pop(); if (keep[o] || !mask[o]) continue; keep[o] = 1; const x = o % mw, y = (o / mw) | 0; if (x > 0) st.push(o - 1); if (x < mw - 1) st.push(o + 1); if (y > 0) st.push(o - mw); if (y < mh - 1) st.push(o + mw); }
+  // (a card across the palm would cut the wrist off the fingers: the search walks across it)
+  const keep = new Uint8Array(mw * mh), seen = onCard ? new Uint8Array(mw * mh) : keep, st = [];
+  // the palm's centre, or without LiDAR where a card may cover it, the first of the knuckles and wrist inside the mask
+  for (const p of hasDepth ? [cen] : [cen, lm[9], lm[13], lm[5], lm[0]]) {
+    const sx0 = Math.round((p[0] - X0) * s), sy0 = Math.round((p[1] - Y0) * s);
+    if (sx0 >= 0 && sy0 >= 0 && sx0 < mw && sy0 < mh && mask[sy0 * mw + sx0]) { st.push(sy0 * mw + sx0); break; }
+  }
+  while (st.length) { const o = st.pop(); if (seen[o] || !(mask[o] || (onCard && onCard[o]))) continue; seen[o] = 1; if (mask[o]) keep[o] = 1; const x = o % mw, y = (o / mw) | 0; if (x > 0) st.push(o - 1); if (x < mw - 1) st.push(o + 1); if (y > 0) st.push(o - mw); if (y < mh - 1) st.push(o + mw); }
   if (st.length === 0 && keep.reduce((a, b) => a + b, 0) > 50) mask = keep;
   const inMask = (X, Y) => { const x = Math.floor((X - X0) * s), y = Math.floor((Y - Y0) * s); return x >= 0 && y >= 0 && x < mw && y < mh ? mask[y * mw + x] : -1; };
 
@@ -1502,7 +1519,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
     const ax = unit2(v2(lm[0], lm[9])), pr = [-ax[1], ax[0]];
     const hw = [];
     for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const v = hAt(lm[0][0] + dx * sx, lm[0][1] + dy * sy); if (v > 5) hw.push(v); }
-    const hW = hw.length > 10 ? Math.min(60, Math.max(15, median(hw))) : 35;
+    const hW = hw.length > 10 ? Math.min(60, Math.max(15, median(hw))) : hasDepth ? 35 : CREASE_H_NO_DEPTH;
     const mmpx = dist3(to3d(lm[0], hW, K, pl), to3d([lm[0][0] + ax[0] * 20, lm[0][1] + ax[1] * 20], hW, K, pl)) / 20;
     const T1 = 12, dt = 0.25, all = [];
     for (let t = -40; t <= T1 + 1e-9; t += dt) {
@@ -1864,7 +1881,9 @@ function drawBest(best, W, H) {
     const ox = u[0] < -0.3 ? ax - tw : u[0] > 0.3 ? ax : ax - tw / 2, oy = u[1] > 0.3 ? ay + fs : u[1] < -0.3 ? ay : ay + fs / 2;
     g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(label, ox, oy); g.fillStyle = '#f5c400'; g.fillText(label, ox, oy);
   }
-  // height map
+  // height map (none without LiDAR)
+  $('hv').parentElement.style.display = best.height ? '' : 'none';
+  if (!best.height) return;
   const hv = $('hv'), dw = best.depthW, dh = best.depthH, j0 = Math.floor(x0 / W * dw), j1 = Math.ceil(x1 / W * dw), i0 = Math.floor(y0 / H * dh), i1 = Math.ceil(y1 / H * dh);
   hv.width = Math.max(1, j1 - j0); hv.height = Math.max(1, i1 - i0);
   const hg = hv.getContext('2d'), im = hg.createImageData(hv.width, hv.height);
@@ -1975,6 +1994,276 @@ function matPose(img, W, H, K, mat) {
     plane: {n: r3.map(x => -x), d: dot(r3, t)}, cam: [0, 1, 2].map(j => -(R[0][j] * t[0] + R[1][j] * t[1] + R[2][j] * t[2]))};
 }
 
+// A bank or student card (ISO/IEC 7810 ID-1, 85.60 x 53.98 mm) pressed flat on the palm gives the scale when there is
+// no LiDAR: a webcam in a web page now, an iPhone without LiDAR later. findCard finds the card's four edges in a frame,
+// cardPose turns its corners into the plane of the palm's surface (poseFromMat in web/mat.js), and focalFromCards
+// estimates a webcam's focal length from cards seen at an angle. Needs web/mat.js and the small maths of measure.js.
+// The research behind it (accuracy of each way to get scale from a webcam): reports/ on the owner's machine, not in git.
+const CARD = {w: 85.60, h: 53.98};
+// From the card, which lies on the palm's surface, back to the plane measureFrame calls the table (the back of the hand):
+// the palm's thickness. Assumed; the owner's LiDAR scans read 29-32 mm. 1 mm off moves hand length about 0.2%.
+const CARD_PALM_T = 30;
+const CARD_OBJ = [[0, 0], [CARD.w, 0], [CARD.w, CARD.h], [0, CARD.h]];
+// Largest corner misfit of the card's pose (rms, in mm on the card) before a frame is refused: a guessed focal length
+// alone leaves some, a bent or half-hidden card more.
+const CARD_RMS_MM = 1.5;
+
+const lineX = (a, b) => {                                       // intersection of lines {c, s, r}: x c + y s = r
+  const det = a.c * b.s - a.s * b.c;
+  return Math.abs(det) < 1e-9 ? null : [(a.r * b.s - a.s * b.r) / det, (a.c * b.r - a.r * b.c) / det];
+};
+const shoelace = q => q.reduce((s, p, i) => { const r = q[(i + 1) % q.length]; return s + p[0] * r[1] - r[0] * p[1]; }, 0) / 2;
+// Four corners in order around the card, clockwise in the image (y down) as CARD_OBJ is, first side a long one.
+function orderCard(q) {
+  if (shoelace(q) < 0) q = [q[0], q[3], q[2], q[1]];
+  const L = (a, b) => len2(v2(a, b));
+  return L(q[0], q[1]) + L(q[2], q[3]) >= L(q[1], q[2]) + L(q[3], q[0]) ? q : [q[1], q[2], q[3], q[0]];
+}
+
+// Find the card in an RGBA image near the palm of the tracked hand (lm: 21 points in pixels). Coarse: colour edges
+// and a Hough transform on a downscaled region around the palm, then the pair of near-parallel line pairs that best
+// makes a card-shaped quadrilateral. Fine: each side's edge found at full resolution (the 50% point of the colour
+// step, as measureFrame's edge() does) and fitted with a straight line, leaving out the rounded corners and anything
+// covering the edge (a fingertip pressing the card); the corners are where the lines cross.
+// Returns {corners (ordered as CARD_OBJ), support (coarse, per side, 0-1), pts (edge points of each side), lines} or null.
+function findCard(img, W, H, lm) {
+  const span = len2(v2(lm[5], lm[17]));
+  if (!(span > 20)) return null;
+  const cen = [0, 5, 9, 13, 17].reduce((s, i) => [s[0] + lm[i][0] / 5, s[1] + lm[i][1] / 5], [0, 0]);
+  const pp = [0, 1, 5, 9, 13, 17].map(i => lm[i]), mg = 0.9 * span;
+  const X0 = Math.max(0, Math.floor(Math.min(...pp.map(p => p[0])) - mg)), X1 = Math.min(W, Math.ceil(Math.max(...pp.map(p => p[0])) + mg));
+  const Y0 = Math.max(0, Math.floor(Math.min(...pp.map(p => p[1])) - mg)), Y1 = Math.min(H, Math.ceil(Math.max(...pp.map(p => p[1])) + mg));
+  const s = Math.min(1, 150 / span), w = Math.max(8, Math.round((X1 - X0) * s)), h = Math.max(8, Math.round((Y1 - Y0) * s));
+  // box-filtered RGB at scale s
+  const ch = [new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h)], cnt = new Float32Array(w * h);
+  for (let Y = Y0; Y < Y1; Y++) {
+    const ty = Math.min(h - 1, Math.floor((Y - Y0) * s));
+    for (let X = X0; X < X1; X++) {
+      const o = ty * w + Math.min(w - 1, Math.floor((X - X0) * s)), q = (Y * W + X) * 4;
+      ch[0][o] += img[q]; ch[1][o] += img[q + 1]; ch[2][o] += img[q + 2]; cnt[o]++;
+    }
+  }
+  for (let o = 0; o < w * h; o++) if (cnt[o]) { ch[0][o] /= cnt[o]; ch[1][o] /= cnt[o]; ch[2][o] /= cnt[o]; }
+  // Sobel on each channel; keep the strongest channel's gradient
+  const mag = new Float32Array(w * h), gxA = new Float32Array(w * h), gyA = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const o = y * w + x;
+    let best = 0, bx = 0, by = 0;
+    for (const c of ch) {
+      const gx = c[o - w + 1] + 2 * c[o + 1] + c[o + w + 1] - c[o - w - 1] - 2 * c[o - 1] - c[o + w - 1];
+      const gy = c[o + w - 1] + 2 * c[o + w] + c[o + w + 1] - c[o - w - 1] - 2 * c[o - w] - c[o - w + 1];
+      const m = gx * gx + gy * gy;
+      if (m > best) { best = m; bx = gx; by = gy; }
+    }
+    mag[o] = Math.sqrt(best) / 4; gxA[o] = bx; gyA[o] = by;
+  }
+  const strong = [];
+  for (let o = 0; o < w * h; o++) if (mag[o] > 0) strong.push(mag[o]);
+  const thr = Math.max(12, pct(strong, 85));
+  // Hough: lines x cos(th) + y sin(th) = r, 1° by 1 px, each edge pixel voting near its gradient direction
+  const D = Math.ceil(Math.hypot(w, h)), NR = 2 * D + 1, acc = new Float32Array(180 * NR);
+  const COS = [], SIN = [];
+  for (let t = 0; t < 180; t++) { COS.push(Math.cos(t * Math.PI / 180)); SIN.push(Math.sin(t * Math.PI / 180)); }
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const o = y * w + x;
+    if (mag[o] < thr) continue;
+    const tg = Math.round(Math.atan2(gyA[o], gxA[o]) * 180 / Math.PI);
+    for (let dt = -3; dt <= 3; dt++) {
+      const t = ((tg + dt) % 180 + 180) % 180;
+      acc[t * NR + Math.round(x * COS[t] + y * SIN[t]) + D] += Math.min(mag[o], 3 * thr);   // capped: a black stripe must not drown the card's own edge
+    }
+  }
+  const peaks = [];
+  let amax = 0;
+  for (let i = 0; i < acc.length; i++) amax = Math.max(amax, acc[i]);
+  for (let t = 0; t < 180; t++) for (let r = 2; r < NR - 2; r++) {
+    const v = acc[t * NR + r];
+    if (v < 0.12 * amax) continue;
+    let isMax = true;
+    for (let dt = -3; dt <= 3 && isMax; dt++) for (let dr = -3; dr <= 3; dr++) {
+      if (!dt && !dr) continue;
+      let tt = t + dt, rr = r + dr;
+      if (tt < 0) { tt += 180; rr = 2 * D - rr; } else if (tt >= 180) { tt -= 180; rr = 2 * D - rr; }
+      if (rr < 0 || rr >= NR) continue;
+      const u = acc[tt * NR + rr];
+      if (u > v || (u === v && (dt < 0 || (dt === 0 && dr < 0)))) { isMax = false; break; }
+    }
+    if (isMax) peaks.push({t, r: r - D, v});
+  }
+  peaks.sort((a, b) => b.v - a.v);
+  const lines = peaks.slice(0, 40).map(p => ({c: COS[p.t], s: SIN[p.t], r: p.r, t: p.t}));
+  // edge support of a segment (downscaled pixels): share of points with a strong gradient across it
+  const support = (a, b) => {
+    const d = v2(a, b), L = len2(d), u = [d[0] / L, d[1] / L], n = [-u[1], u[0]];
+    let hit = 0, N = 0;
+    for (let f = 0.12; f <= 0.88 + 1e-9; f += 0.76 / 29) {
+      N++;
+      const p = lerp2(a, b, f);
+      for (let k = -2; k <= 2; k++) {
+        const x = Math.round(p[0] + n[0] * k), y = Math.round(p[1] + n[1] * k);
+        if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue;
+        const o = y * w + x, m = mag[o];
+        if (m >= thr && Math.abs(gxA[o] * n[0] + gyA[o] * n[1]) >= 0.85 * Math.hypot(gxA[o], gyA[o])) { hit++; break; }
+      }
+    }
+    return hit / N;
+  };
+  // pairs of near-parallel lines a card's width or length apart
+  const sS = span * s, pairs = [];
+  for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+    const a = lines[i], b = lines[j], dt = Math.abs(a.t - b.t);
+    let sep;
+    if (dt <= 12) sep = Math.abs(a.r - b.r); else if (dt >= 168) sep = Math.abs(a.r + b.r); else continue;
+    if (sep > 0.4 * sS && sep < 2.0 * sS) pairs.push([a, b, sep]);
+  }
+  const cs = [cen[0] - X0, cen[1] - Y0].map(v => v * s);
+  let best = null;
+  for (let i = 0; i < pairs.length; i++) for (let j = i + 1; j < pairs.length; j++) {
+    const [a, b] = pairs[i], [c, d] = pairs[j];
+    const ang = Math.abs(((a.t - c.t) % 180 + 180) % 180 - 90);
+    if (ang > 30) continue;
+    const q = [lineX(a, c), lineX(c, b), lineX(b, d), lineX(d, a)];
+    if (q.some(p => !p || p[0] < 0 || p[1] < 0 || p[0] >= w || p[1] >= h)) continue;
+    const L = [0, 1, 2, 3].map(k => len2(v2(q[k], q[(k + 1) % 4])));
+    const l1 = (L[0] + L[2]) / 2, l2 = (L[1] + L[3]) / 2, lo = Math.max(l1, l2), sh = Math.min(l1, l2);
+    if (lo / sh < 1.3 || lo / sh > 1.95 || lo < 0.9 * sS || lo > 1.9 * sS) continue;
+    const mid = q.reduce((t, p) => [t[0] + p[0] / 4, t[1] + p[1] / 4], [0, 0]);
+    if (len2(v2(mid, cs)) > 0.8 * sS) continue;
+    const sup = [0, 1, 2, 3].map(k => support(q[k], q[(k + 1) % 4]));
+    if (Math.min(...sup) < 0.2) continue;
+    const score = sup.reduce((x, y) => x + y, 0) / 4 - 0.4 * Math.abs(Math.log(lo / sh / (CARD.w / CARD.h)));
+    if (!best || score > best.score) best = {q, sup, score};
+  }
+  if (!best || best.score < 0.45) return null;
+  // The stripe on the back of a card, or a printed band, makes a strong edge parallel to the card's own edge a few mm
+  // inside it. The card's edge is the outermost: move each side out to a parallel line up to 18% of the short side
+  // further out that the image supports.
+  {
+    const q = best.q, mid = q.reduce((t, p) => [t[0] + p[0] / 4, t[1] + p[1] / 4], [0, 0]);
+    const side = k => { const a = q[k], b = q[(k + 1) % 4], n0 = unit2([-(b[1] - a[1]), b[0] - a[0]]), out = dot([...v2(mid, a), 0], [...n0, 0]) > 0 ? n0 : [-n0[0], -n0[1]]; return {c: out[0], s: out[1], r: out[0] * a[0] + out[1] * a[1]}; };
+    const short = Math.min(len2(v2(q[0], q[1])) + len2(v2(q[2], q[3])), len2(v2(q[1], q[2])) + len2(v2(q[3], q[0]))) / 2;
+    const L = [0, 1, 2, 3].map(side);
+    for (let k = 0; k < 4; k++) {
+      let far = null;
+      for (const l of lines) {
+        const dt = Math.acos(Math.min(1, Math.abs(l.c * L[k].c + l.s * L[k].s))) * 180 / Math.PI;
+        if (dt > 4) continue;
+        const same = l.c * L[k].c + l.s * L[k].s > 0, ll = same ? l : {c: -l.c, s: -l.s, r: -l.r}, off = ll.r - L[k].r;
+        if (off < 1.5 || off > 0.18 * short || (far && off <= far.off)) continue;
+        const M = L.map((x, i) => i === k ? ll : x), nq = [lineX(M[3], M[0]), lineX(M[0], M[1]), lineX(M[1], M[2]), lineX(M[2], M[3])];
+        if (nq.some(p => !p || p[0] < 0 || p[1] < 0 || p[0] >= w || p[1] >= h)) continue;
+        if (support(nq[k], nq[(k + 1) % 4]) < 0.5) continue;
+        // the strip between the two lines must be card, not skin: unlike the skin just past the new line (a wrist
+        // crease or a palm line parallel to the card's edge passes the other tests)
+        const band = [], outside = [];
+        for (let f = 0.2; f <= 0.8 + 1e-9; f += 0.05) {
+          const a = lerp2(q[k], q[(k + 1) % 4], f), o0 = [L[k].c, L[k].s];
+          for (const [list, dd] of [[band, off / 2], [outside, off + 3]]) {
+            const x = Math.round(a[0] + o0[0] * dd), y = Math.round(a[1] + o0[1] * dd);
+            if (x >= 0 && y >= 0 && x < w && y < h) list.push([ch[0][y * w + x], ch[1][y * w + x], ch[2][y * w + x]]);
+          }
+        }
+        const mean = l => [0, 1, 2].map(c => l.reduce((z, v) => z + v[c], 0) / (l.length || 1));
+        if (band.length >= 5 && outside.length >= 5 && norm(sub(mean(band), mean(outside))) >= 30) far = {off, l: ll};
+      }
+      if (far) L[k] = far.l;
+    }
+    best.q = [lineX(L[3], L[0]), lineX(L[0], L[1]), lineX(L[1], L[2]), lineX(L[2], L[3])];
+    if (best.q.some(p => !p)) return null;
+  }
+  // fine: every side at full resolution
+  const rgb = (X, Y) => {                                       // bilinear RGB
+    const x = Math.min(W - 2, Math.max(0, X)), y = Math.min(H - 2, Math.max(0, Y)), xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi;
+    const o = (yi * W + xi) * 4, o2 = o + W * 4;
+    return [0, 1, 2].map(k => img[o + k] * (1 - fx) * (1 - fy) + img[o + 4 + k] * fx * (1 - fy) + img[o2 + k] * (1 - fx) * fy + img[o2 + 4 + k] * fx * fy);
+  };
+  const full = best.q.map(p => [X0 + (p[0] + 0.5) / s - 0.5, Y0 + (p[1] + 0.5) / s - 0.5]);
+  const hw = Math.max(8, 4 / s), fitted = [], ptsAll = [];
+  for (let k = 0; k < 4; k++) {
+    const a = full[k], b = full[(k + 1) % 4], d = v2(a, b), L = len2(d), u = [d[0] / L, d[1] / L], n = [-u[1], u[0]];
+    const pts = [], step = Math.max(1.5, L / 120);
+    for (let t = 0.1 * L; t <= 0.9 * L; t += step) {
+      const p = [a[0] + u[0] * t, a[1] + u[1] * t], prof = [];
+      for (let e = -hw; e <= hw + 1e-9; e += 0.5) prof.push([e, rgb(p[0] + n[0] * e, p[1] + n[1] * e)]);
+      const mean = (lo, hi) => { const sel = prof.filter(x => x[0] >= lo && x[0] <= hi); return [0, 1, 2].map(c => sel.reduce((z, x) => z + x[1][c], 0) / sel.length); };
+      const cin = mean(-hw, -hw / 2), cout = mean(hw / 2, hw), df = sub(cout, cin), con = norm(df);
+      if (con < 20) continue;
+      let prev = null, at = null;
+      for (const [e, c] of prof) {
+        if (e < -hw / 2) continue;
+        if (e > hw / 2) break;
+        const f = dot(sub(c, cin), df) / (con * con);
+        if (prev && prev[1] < 0.5 && f >= 0.5) { at = prev[0] + (0.5 - prev[1]) / ((f - prev[1]) || 1e-9) * 0.5; break; }
+        prev = [e, f];
+      }
+      if (at != null) pts.push([p[0] + n[0] * at, p[1] + n[1] * at]);
+    }
+    // straight line through the points (total least squares), dropping points off it (corners, a covering finger)
+    let use = pts, line = null;
+    for (let it = 0; it < 4 && use.length >= 8; it++) {
+      const m = use.reduce((z, p) => [z[0] + p[0] / use.length, z[1] + p[1] / use.length], [0, 0]);
+      let sxx = 0, sxy = 0, syy = 0;
+      for (const p of use) { const dx = p[0] - m[0], dy = p[1] - m[1]; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; }
+      const th = 0.5 * Math.atan2(2 * sxy, sxx - syy), nn = [-Math.sin(th), Math.cos(th)];
+      line = {c: nn[0], s: nn[1], r: nn[0] * m[0] + nn[1] * m[1]};
+      const res = pts.map(p => Math.abs(p[0] * line.c + p[1] * line.s - line.r)), lim = Math.max(0.7, 3 * 1.4826 * median(use.map(p => Math.abs(p[0] * line.c + p[1] * line.s - line.r))));
+      use = pts.filter((p, i) => res[i] <= lim);
+    }
+    if (!line || use.length < 8 || use.length < 0.25 * (0.8 * L / step)) return null;
+    fitted.push(line); ptsAll.push(use);
+  }
+  const q = [lineX(fitted[3], fitted[0]), lineX(fitted[0], fitted[1]), lineX(fitted[1], fitted[2]), lineX(fitted[2], fitted[3])];
+  if (q.some((p, k) => !p || len2(v2(p, full[k])) > Math.max(12, 6 / s))) return null;
+  return {corners: orderCard(q), support: best.sup, pts: ptsAll, lines: fitted};
+}
+
+// Card pose for camera K ([fx, fy, cx, cy]): R, t (card mm -> camera mm), pixel error, the card plane {n, d} (n toward
+// the camera, d its distance: n·p + d = 0 on the card), tilt from facing the camera (degrees), and the plane
+// measureFrame needs, the back of the hand: CARD_PALM_T behind the card.
+function cardPose(corners, K) {
+  const pose = poseFromMat(CARD_OBJ, corners, K);
+  if (!pose) return null;
+  const {R, t} = pose, r3 = [R[0][2], R[1][2], R[2][2]], n = r3.map(x => -x), d = dot(r3, t);
+  if (!(d > 0)) return null;
+  const rms = Math.sqrt(CARD_OBJ.reduce((z, P, k) => { const q = camToPx(matToCam(R, t, P), K); return z + (q[0] - corners[k][0]) ** 2 + (q[1] - corners[k][1]) ** 2; }, 0) / 4);
+  return {R, t, rms, n, d, tilt: Math.acos(Math.min(1, Math.abs(n[2]))) * 180 / Math.PI, plane: {n, d: d + CARD_PALM_T}};
+}
+
+// Focal length (pixels) of one card view, principal point at (cx, cy), square pixels: from a homography H (card mm ->
+// pixels), r1 and r2 of the rotation must be perpendicular and of equal length. Needs the card turned away from facing
+// the camera; returns null when that leaves f undetermined.
+function focalOfCard(corners, cx, cy) {
+  const S = 1000, px = corners.map(p => [(p[0] - cx) / S, (p[1] - cy) / S]);
+  const A = [...Array(8)].map(() => new Array(8).fill(0)), b = new Array(8).fill(0);
+  for (let i = 0; i < 4; i++) {
+    const X = CARD_OBJ[i][0] / 50, Y = CARD_OBJ[i][1] / 50, x = px[i][0], y = px[i][1];
+    for (const [row, rhs] of [[[X, Y, 1, 0, 0, 0, -x * X, -x * Y], x], [[0, 0, 0, X, Y, 1, -y * X, -y * Y], y]])
+      for (let a = 0; a < 8; a++) { b[a] += row[a] * rhs; for (let c = 0; c < 8; c++) A[a][c] += row[a] * row[c]; }
+  }
+  const hv = solveLin(A, b);
+  if (!hv) return null;
+  const [h11, h12, , h21, h22, , h31, h32] = hv;
+  const a1 = h11 * h12 + h21 * h22, b1 = h31 * h32, a2 = h11 * h11 + h21 * h21 - h12 * h12 - h22 * h22, b2 = h31 * h31 - h32 * h32;
+  const u = -(a1 * b1 + a2 * b2) / (b1 * b1 + b2 * b2 || 1e-30);  // u = f² (in units of S)
+  return u > 0 ? Math.sqrt(u) * S : null;
+}
+// A webcam's focal length from the cards of many frames: each view's estimate, kept only when moving every corner by
+// half a pixel changes it by less than 4%; the median of 3 or more. Returns {f, n} or null.
+function focalFromCards(cornerSets, cx, cy) {
+  const fs = [];
+  for (const c of cornerSets) {
+    const f = focalOfCard(c, cx, cy);
+    if (!f) continue;
+    const jit = [];
+    for (let k = 0; k < 8; k++) {
+      const cc = c.map((p, i) => [p[0] + 0.5 * Math.cos(k * 0.79 + i * 1.7), p[1] + 0.5 * Math.sin(k * 0.79 + i * 2.3)]), g = focalOfCard(cc, cx, cy);
+      jit.push(g ? Math.abs(g - f) / f : 1);
+    }
+    if (Math.max(...jit) < 0.04) fs.push(f);
+  }
+  return fs.length >= 3 ? {f: median(fs), n: fs.length} : null;
+}
+
 // ------------------------------------------------------------------ main flow (data captured by the iPhone app)
 let lastText = '';
 const native = m => { try { window.webkit.messageHandlers.hm.postMessage(m); } catch (e) {} };
@@ -2008,16 +2297,23 @@ async function checkMat(man, grab, bin, g) {
   }
   window.__mat = rows;
 }
-async function runScan(base) {
+async function scanFromFolder(base) {
   base = base || './scan/';
   $('out').style.display = 'none';
   say('กำลังอ่านข้อมูลสแกน…', 0.02);
   const man = await (await fetch(base + 'manifest.json')).json();
-  const up = man.palmUp !== false, W = man.image.w, H = man.image.h, dw = man.depth.w, dh = man.depth.h;
+  return scanFromFrames(man, async name => (await fetch(base + name)).blob());
+}
+// A scan's frames without depth (a webcam, or an iPhone without LiDAR) are measured against a card pressed on the palm
+// (web/card.js): the card gives the plane and the scale. With man.focal 'guess' (a webcam: K from an assumed field of
+// view) the focal length is taken from the cards when enough of them are seen at an angle.
+async function scanFromFrames(man, file) {
+  $('out').style.display = 'none';
+  const up = man.palmUp !== false, W = man.image.w, H = man.image.h, dw = man.depth ? man.depth.w : 0, dh = man.depth ? man.depth.h : 0;
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d', {willReadFrequently: true});
-  const grab = async fr => { const bmp = await createImageBitmap(await (await fetch(base + fr.jpg)).blob()); g.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close(); };
-  const bin = async name => (await fetch(base + name)).arrayBuffer();
+  const grab = async fr => { const bmp = await createImageBitmap(await file(fr.jpg)); g.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close(); };
+  const bin = async name => (await file(name)).arrayBuffer();
   const N = man.frames.length, cands = [], rejects = {};
   const bump = r => { rejects[r] = (rejects[r] || 0) + 1; };
   if (!N) throw new Error('ไม่มีเฟรมในการสแกน');
@@ -2060,18 +2356,45 @@ async function runScan(base) {
     for (const c of cands) { if (chosen.length >= 24) break; if (!chosen.includes(c)) chosen.push(c); }
   }
   if (!chosen.length) throw new Error('ไม่มีเฟรมที่ใช้ได้ (' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') + ')');
+  // frames without depth: find the card first, then the focal length from the cards if it was only guessed
+  let focal = null, cardsSeen = 0;
+  if (chosen.some(ch => !ch.fr.depth)) {
+    for (let c = 0; c < chosen.length; c++) {
+      const ch = chosen[c];
+      if (ch.fr.depth) continue;
+      say(`หาบัตร ${c + 1}/${chosen.length}`, 0.45 + 0.05 * c / chosen.length);
+      await grab(ch.fr);
+      ch.card = findCard(g.getImageData(0, 0, W, H).data, W, H, ch.lm);
+      if (ch.card) cardsSeen++;
+    }
+    const withCard = chosen.filter(ch => ch.card);
+    if (man.focal === 'guess' && withCard.length) focal = focalFromCards(withCard.map(ch => ch.card.corners), withCard[0].fr.K[2], withCard[0].fr.K[3]);
+  }
   // pass 2: measure
   const results = [];
   for (let c = 0; c < chosen.length; c++) {
     const ch = chosen[c], fr = ch.fr;
-    say(`วัดเฟรม ${c + 1}/${chosen.length}`, 0.47 + 0.5 * c / chosen.length);
-    await grab(fr);
-    const dm = new Float32Array(await bin(fr.depth)), data = new Float32Array(dm.length);
-    for (let i = 0; i < dm.length; i++) data[i] = dm[i] * 1000;                 // metres -> mm
-    const depth = {w: dw, h: dh, data};
-    const conf = fr.conf ? {w: dw, h: dh, data: new Uint8Array(await bin(fr.conf))} : null;
-    const img = g.getImageData(0, 0, W, H).data;
-    const r = measureFrame(img, W, H, depth, conf, fr.K, ch.lm, up);
+    say(`วัดเฟรม ${c + 1}/${chosen.length}`, 0.5 + 0.47 * c / chosen.length);
+    let r;
+    if (fr.depth) {
+      await grab(fr);
+      const dm = new Float32Array(await bin(fr.depth)), data = new Float32Array(dm.length);
+      for (let i = 0; i < dm.length; i++) data[i] = dm[i] * 1000;                 // metres -> mm
+      const depth = {w: dw, h: dh, data};
+      const conf = fr.conf ? {w: dw, h: dh, data: new Uint8Array(await bin(fr.conf))} : null;
+      const img = g.getImageData(0, 0, W, H).data;
+      r = measureFrame(img, W, H, depth, conf, fr.K, ch.lm, up);
+    } else {
+      if (!ch.card) { bump('ไม่เจอบัตร'); continue; }
+      const K = focal ? [focal.f, focal.f, fr.K[2], fr.K[3]] : fr.K, cp = cardPose(ch.card.corners, K);
+      const cc = ch.card.corners, ax = unit2(v2(ch.lm[0], ch.lm[9])), mmpx = CARD.w / ((len2(v2(cc[0], cc[1])) + len2(v2(cc[2], cc[3]))) / 2);
+      if (!cp || cp.rms * mmpx > CARD_RMS_MM) { bump('บัตรผิดรูป'); continue; }
+      // the crease search runs 12 mm past the tracker's wrist point toward the fingers: the card must stay beyond it
+      if (Math.min(...cc.map(p => dot([...v2(ch.lm[0], p), 0], [...ax, 0]))) * mmpx < 14) { bump('บัตรใกล้ข้อมือเกินไป'); continue; }
+      await grab(fr);
+      r = measureFrame(g.getImageData(0, 0, W, H).data, W, H, null, null, K, ch.lm, up, {plane: cp.plane, exclude: cc});
+      if (!r.reject) r.card = {corners: cc, d: cp.d, tilt: cp.tilt, rms: cp.rms};
+    }
     if (r.reject) { bump(r.reject); continue; }
     r.lm = ch.lm; r.k = ch.n; r.depthW = dw; r.depthH = dh;
     if (!results.length) { const keepCv = document.createElement('canvas'); keepCv.width = W; keepCv.height = H; keepCv.getContext('2d').drawImage(canvas, 0, 0); r.canvas = keepCv; }
@@ -2088,21 +2411,26 @@ async function runScan(base) {
   const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(results.filter(r => roundNos.includes(roundOf(r.k))), up);
   renderTable(sum);
   drawBest(results[0], W, H);
-  const dist = median(results.map(r => r.dist)), mm = s => s ? s.median.toFixed(1) : '—';
-  $('meta').textContent = `ใช้ ${results.length} เฟรม จาก ${N} เฟรมที่เก็บ · ระยะกล้องถึงโต๊ะ ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
+  const dist = median(results.map(r => r.dist)), mm = s => s ? s.median.toFixed(1) : '—', byCard = results.some(r => r.card);
+  $('meta').textContent = `ใช้ ${results.length} เฟรม จาก ${N} เฟรมที่เก็บ · ระยะกล้องถึง${byCard ? 'หลังมือ' : 'โต๊ะ'} ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` +
+    (byCard ? ` · สเกลจากบัตร (เจอบัตรใน ${cardsSeen}/${chosen.length} เฟรม, ทางยาวโฟกัส ${focal ? Math.round(focal.f) + ' px จากบัตร ' + focal.n + ' เฟรม' : 'ใช้ค่าประมาณ ' + Math.round(results[0].K[0]) + ' px'})` : '') + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
     (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม)` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '') +
     (perRound ? ` · ค่าเฉลี่ยจาก ${perRound.length} รอบ: ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม., ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.` : '');
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
-  window.__result = {source: 'scan', summary: sum, frames: results.length, total: N, dist, rejects, up,
+  window.__result = {source: byCard ? 'card' : 'scan', summary: sum, frames: results.length, total: N, dist, rejects, up, focal,
     rounds: perRound && perRound.map(p => ({round: p.round, hand_length: p.sum.hand_length && +p.sum.hand_length.median.toFixed(1), hand_width: p.sum.hand_width && +p.sum.hand_width.median.toFixed(1)})),
     per: results.map(r => ({k: r.k, round: roundOf(r.k), d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1), Wraw: r.m._hw_raw && +r.m._hw_raw.toFixed(1), sp: r.m._spread && +r.m._spread.toFixed(1),
       len: (r.lines.find(l => /^Len/.test(l[2])) || []).slice(0, 2).map(p => p.map(v => +v.toFixed(1))),     // crease (or wrist) point, fingertip (px)
-      L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
+      L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off,
+      card: r.card && {d: +r.card.d.toFixed(1), tilt: +r.card.tilt.toFixed(1), rms: +r.card.rms.toFixed(2), corners: r.card.corners.map(p => p.map(v => +v.toFixed(2)))}, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
   $('out').style.display = 'block';
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
   native({type: 'result', text: lastText, meta: $('meta').textContent});
 }
-window.runScan = base => runScan(base).catch(err => { say('ผิดพลาด: ' + (err && err.message ? err.message : err), 0); window.__error = String(err && err.stack || err); native({type: 'error', text: String(err && err.message || err)}); });
+const fail = err => { say('ผิดพลาด: ' + (err && err.message ? err.message : err), 0); window.__error = String(err && err.stack || err); native({type: 'error', text: String(err && err.message || err)}); };
+// (other names than the window's: in a plain page a function declared here is itself window.runScan)
+window.runScan = base => scanFromFolder(base).catch(fail);
+window.runFrames = (man, file) => scanFromFrames(man, file).catch(fail);
 $('copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(lastText); $('copied').textContent = 'คัดลอกแล้ว'; }
   catch (e) { native({type: 'copy', text: lastText}); $('copied').textContent = 'คัดลอกแล้ว'; }
