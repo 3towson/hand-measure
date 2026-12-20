@@ -19,15 +19,21 @@
   }
   const track = () => new Promise(res => { pending = res; hands.send({image: cv}); });
 
-  // the right hand with its palm toward the camera (the side measureFrame checks), the largest if there are two
+  // the right hand with its palm toward the camera (the side measureFrame checks), the largest if there are two.
+  // The side test alone cannot tell a right palm from the back of a LEFT hand (the hand pressing the card), so
+  // MediaPipe's handedness must say right too. Its labels assume a mirrored (selfie) image; these frames are not
+  // mirrored, so the person's right hand comes labelled 'Left' (checked on the owner's iPhone frames: right palm and
+  // back of right hand 'Left' 16/16, the same frames flipped, a left hand, 'Right' 16/16).
   function pickHand(res) {
     let best = null;
-    for (const h of res.multiHandLandmarks || []) {
+    (res.multiHandLandmarks || []).forEach((h, i) => {
+      const hd = (res.multiHandedness || [])[i];
+      if (hd && hd.label !== 'Left') return;
       const lm = h.map(p => [p.x * W, p.y * H]);
       const side = (lm[5][0] - lm[0][0]) * (lm[17][1] - lm[0][1]) - (lm[5][1] - lm[0][1]) * (lm[17][0] - lm[0][0]);
       const sp = len2(v2(lm[5], lm[17]));
       if (side < 0 && (!best || sp > best.sp)) best = {lm, sp};
-    }
+    });
     return best && best.lm;
   }
 
