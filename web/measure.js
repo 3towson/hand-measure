@@ -490,12 +490,14 @@ function summarize(results, up) {
 function combineRounds(sums) {
   const out = {};
   for (const [k] of METRICS) {
-    const v = sums.map(s => s[k]).filter(Boolean);
+    const v = sums.map((s, i) => s[k] && {x: s[k], i}).filter(Boolean);
     if (!v.length) { out[k] = null; continue; }
-    const vals = v.map(x => x.median), md = median(vals);
-    const keep = vals.length >= 3 ? vals.filter(x => Math.abs(x - md) <= Math.max(2, 0.02 * md)) : vals;
+    const vals = v.map(o => o.x.median), md = median(vals);
+    const ok = x => vals.length < 3 || Math.abs(x - md) <= Math.max(2, 0.02 * md);
+    const keep = vals.filter(ok);
+    // used: how many rounds went into the mean; dropped: the indexes (into sums) of rounds left out as too far off
     out[k] = {median: keep.reduce((a, b) => a + b, 0) / keep.length, p25: Math.min(...vals), p75: Math.max(...vals),
-      n: v.reduce((a, x) => a + x.n, 0), rounds: vals};
+      n: v.reduce((a, o) => a + o.x.n, 0), rounds: vals, used: keep.length, dropped: v.filter(o => !ok(o.x.median)).map(o => o.i)};
   }
   const used = sums.filter(s => s._crease.used);
   out._crease = {found: sums.reduce((a, s) => a + s._crease.found, 0), of: sums.reduce((a, s) => a + s._crease.of, 0)};
