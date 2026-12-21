@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>วัดมือด้วย LiDAR</title>
-<meta name="claude:search" content="เครื่องมือวัดขนาดมือจากวิดีโอ LiDAR ของ iPhone ที่อัดด้วยแอป Stray Scanner เลือกไฟล์ zip แล้วหน้าเว็บจะติดตามมือทุกเฟรมและวัดความยาวมือ ความกว้างมือ ความยาว ความกว้าง ความหนา และเส้นรอบนิ้ว พร้อมช่องใส่ค่าที่วัดด้วยสายวัดเพื่อดูความคลาด หน้าตาเป็นแผ่นวัดบนพื้นเขียวเข้มแบบแผ่นรองตัด">
+<meta name="claude:search" content="เครื่องมือวัดขนาดมือจากวิดีโอ LiDAR ของ iPhone ที่อัดด้วยแอป Stray Scanner เลือกไฟล์ zip แล้วหน้าเว็บจะติดตามมือทุกเฟรมและวัดความยาวมือ ความกว้างมือ ความยาว ความกว้าง ความหนา และเส้นรอบนิ้ว พร้อมช่องใส่ค่าที่วัดด้วยสายวัดเพื่อดูความคลาด ไม่มี iPhone รุ่น Pro ก็กรอกความยาวและความกว้างมือเองได้ หน้าตาเป็นแผ่นวัดบนพื้นเขียวเข้มแบบแผ่นรองตัด">
 <link rel="stylesheet" href="web/style.css">
 </head>
 <body>
 <header><div class="wrap" style="padding:0">
 <h1>วัดมือด้วย LiDAR ของ iPhone</h1>
 <p>เลือกไฟล์ที่อัดด้วยแอป Stray Scanner หน้านี้จะติดตามมือในทุกเฟรม ใช้ความลึกจาก LiDAR หาพื้นโต๊ะและระยะจริง แล้ววัดเป็นมิลลิเมตร ทุกอย่างประมวลผลในเครื่องนี้ ไม่ส่งภาพไปที่ไหน</p>
+<p>ไม่มี iPhone รุ่น Pro: <a href="#manual">กรอกความยาวและความกว้างมือเอง</a> หรือ <a href="webcam.html">วัดด้วยเว็บแคมกับบัตร (ทดลอง ยังใช้จริงไม่ได้)</a></p>
 </div></header>
 <main class="wrap">
 <section class="step">
@@ -38,6 +39,26 @@
 </div>
 <div class="bar" aria-hidden="true"><i id="prog"></i></div>
 <div id="status" role="status">ยังไม่ได้เลือกไฟล์</div>
+</section>
+<section class="step" id="manual">
+<h2>หรือ กรอกค่ามือเอง</h2>
+<p class="note">สำหรับคนที่ไม่มี iPhone รุ่น Pro: วัดมือขวาด้วยไม้บรรทัดหรือสายวัด ใส่เป็นมิลลิเมตร วางมือแบนบนโต๊ะ หงายมือ นิ้วเหยียดตรง ห่างกันนิดเดียวพอไม่ติดกัน เหมือนตอนสแกน</p>
+<form id="manualForm" class="manual" novalidate>
+<div class="field">
+<label for="mLen">ความยาวมือ (มม.)</label>
+<input id="mLen" type="text" inputmode="decimal" autocomplete="off" placeholder="เช่น 185" aria-describedby="mLenHow mLenErr">
+<div class="how" id="mLenHow">กลางรอยพับข้อมือเส้นแรกด้านฝ่ามือ ถึงปลายนิ้วกลาง</div>
+<div class="err" id="mLenErr" aria-live="polite"></div>
+</div>
+<div class="field">
+<label for="mWid">ความกว้างมือ (มม.)</label>
+<input id="mWid" type="text" inputmode="decimal" autocomplete="off" placeholder="เช่น 85" aria-describedby="mWidHow mWidErr">
+<div class="how" id="mWidHow">ขอบด้านนิ้วชี้ถึงขอบด้านนิ้วก้อย ตรงแนวข้อโคนนิ้ว ไม่รวมนิ้วโป้ง</div>
+<div class="err" id="mWidErr" aria-live="polite"></div>
+</div>
+<div class="go"><button class="btn" type="submit">ใช้ค่านี้</button></div>
+</form>
+<p id="manualOut" class="meta" role="status"></p>
 </section>
 
 <section id="out">
@@ -67,5 +88,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
 <script src="web/measure.js"></script>
 <script src="web/stray.js"></script>
+<script src="web/manual.js"></script>
 </body>
 </html>

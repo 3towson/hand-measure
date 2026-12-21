@@ -31,16 +31,23 @@ async function checkMat(man, grab, bin, g) {
   }
   window.__mat = rows;
 }
-async function runScan(base) {
+async function scanFromFolder(base) {
   base = base || './scan/';
   $('out').style.display = 'none';
   say('กำลังอ่านข้อมูลสแกน…', 0.02);
   const man = await (await fetch(base + 'manifest.json')).json();
-  const up = man.palmUp !== false, W = man.image.w, H = man.image.h, dw = man.depth.w, dh = man.depth.h;
+  return scanFromFrames(man, async name => (await fetch(base + name)).blob());
+}
+// A scan's frames without depth (a webcam, or an iPhone without LiDAR) are measured against a card pressed on the palm
+// (web/card.js): the card gives the plane and the scale. With man.focal 'guess' (a webcam: K from an assumed field of
+// view) the focal length is taken from the cards when enough of them are seen at an angle.
+async function scanFromFrames(man, file) {
+  $('out').style.display = 'none';
+  const up = man.palmUp !== false, W = man.image.w, H = man.image.h, dw = man.depth ? man.depth.w : 0, dh = man.depth ? man.depth.h : 0;
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d', {willReadFrequently: true});
-  const grab = async fr => { const bmp = await createImageBitmap(await (await fetch(base + fr.jpg)).blob()); g.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close(); };
-  const bin = async name => (await fetch(base + name)).arrayBuffer();
+  const grab = async fr => { const bmp = await createImageBitmap(await file(fr.jpg)); g.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close(); };
+  const bin = async name => (await file(name)).arrayBuffer();
   const N = man.frames.length, cands = [], rejects = {};
   const bump = r => { rejects[r] = (rejects[r] || 0) + 1; };
   if (!N) throw new Error('ไม่มีเฟรมในการสแกน');
@@ -83,18 +90,46 @@ async function runScan(base) {
     for (const c of cands) { if (chosen.length >= 24) break; if (!chosen.includes(c)) chosen.push(c); }
   }
   if (!chosen.length) throw new Error('ไม่มีเฟรมที่ใช้ได้ (' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') + ')');
+  // frames without depth: find the card first, then the focal length from the cards if it was only guessed
+  let focal = null, cardsSeen = 0;
+  if (chosen.some(ch => !ch.fr.depth)) {
+    for (let c = 0; c < chosen.length; c++) {
+      const ch = chosen[c];
+      if (ch.fr.depth) continue;
+      say(`หาบัตร ${c + 1}/${chosen.length}`, 0.45 + 0.05 * c / chosen.length);
+      await grab(ch.fr);
+      ch.card = findCard(g.getImageData(0, 0, W, H).data, W, H, ch.lm);
+      if (ch.card) cardsSeen++;
+    }
+    const withCard = chosen.filter(ch => ch.card);
+    if (man.focal === 'guess' && withCard.length) focal = focalFromCards(withCard.map(ch => ch.card.corners), withCard[0].fr.K[2], withCard[0].fr.K[3]);
+  }
   // pass 2: measure
   const results = [];
   for (let c = 0; c < chosen.length; c++) {
     const ch = chosen[c], fr = ch.fr;
-    say(`วัดเฟรม ${c + 1}/${chosen.length}`, 0.47 + 0.5 * c / chosen.length);
-    await grab(fr);
-    const dm = new Float32Array(await bin(fr.depth)), data = new Float32Array(dm.length);
-    for (let i = 0; i < dm.length; i++) data[i] = dm[i] * 1000;                 // metres -> mm
-    const depth = {w: dw, h: dh, data};
-    const conf = fr.conf ? {w: dw, h: dh, data: new Uint8Array(await bin(fr.conf))} : null;
-    const img = g.getImageData(0, 0, W, H).data;
-    const r = measureFrame(img, W, H, depth, conf, fr.K, ch.lm, up);
+    say(`วัดเฟรม ${c + 1}/${chosen.length}`, 0.5 + 0.47 * c / chosen.length);
+    let r;
+    if (fr.depth) {
+      await grab(fr);
+      const dm = new Float32Array(await bin(fr.depth)), data = new Float32Array(dm.length);
+      for (let i = 0; i < dm.length; i++) data[i] = dm[i] * 1000;                 // metres -> mm
+      const depth = {w: dw, h: dh, data};
+      const conf = fr.conf ? {w: dw, h: dh, data: new Uint8Array(await bin(fr.conf))} : null;
+      const img = g.getImageData(0, 0, W, H).data;
+      r = measureFrame(img, W, H, depth, conf, fr.K, ch.lm, up);
+    } else {
+      if (!ch.card) { bump('ไม่เจอบัตร'); continue; }
+      const K = focal ? [focal.f, focal.f, fr.K[2], fr.K[3]] : fr.K, cp = cardPose(ch.card.corners, K);
+      const cc = ch.card.corners, ax = unit2(v2(ch.lm[0], ch.lm[9])), mmpx = CARD.w / ((len2(v2(cc[0], cc[1])) + len2(v2(cc[2], cc[3]))) / 2);
+      if (!cp || cp.rms * mmpx > CARD_RMS_MM) { bump('บัตรผิดรูป'); continue; }
+      if (cardAxisDeg(cc, ch.lm) > CARD_UPRIGHT_DEG) { bump('บัตรไม่ตั้งตรง'); continue; }   // lying across, it hides the hand's edges
+      // the crease search runs 12 mm past the tracker's wrist point toward the fingers: the card must stay beyond it
+      if (Math.min(...cc.map(p => dot([...v2(ch.lm[0], p), 0], [...ax, 0]))) * mmpx < 14) { bump('บัตรใกล้ข้อมือเกินไป'); continue; }
+      await grab(fr);
+      r = measureFrame(g.getImageData(0, 0, W, H).data, W, H, null, null, K, ch.lm, up, {plane: cp.plane, exclude: cc});
+      if (!r.reject) r.card = {corners: cc, d: cp.d, tilt: cp.tilt, rms: cp.rms};
+    }
     if (r.reject) { bump(r.reject); continue; }
     r.lm = ch.lm; r.k = ch.n; r.depthW = dw; r.depthH = dh;
     if (!results.length) { const keepCv = document.createElement('canvas'); keepCv.width = W; keepCv.height = H; keepCv.getContext('2d').drawImage(canvas, 0, 0); r.canvas = keepCv; }
@@ -111,21 +146,31 @@ async function runScan(base) {
   const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(results.filter(r => roundNos.includes(roundOf(r.k))), up);
   renderTable(sum);
   drawBest(results[0], W, H);
-  const dist = median(results.map(r => r.dist)), mm = s => s ? s.median.toFixed(1) : '—';
-  $('meta').textContent = `ใช้ ${results.length} เฟรม จาก ${N} เฟรมที่เก็บ · ระยะกล้องถึงโต๊ะ ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
+  const dist = median(results.map(r => r.dist)), mm = s => s ? s.median.toFixed(1) : '—', byCard = results.some(r => r.card);
+  // say how many rounds each value's mean took: combineRounds leaves out a round too far from the others, and a round
+  // may have no value at all (Hermes review 2026-12-19: the note said "from 3 rounds" when the mean used 2)
+  const took = k => { const s = sum[k]; if (!s || s.used === perRound.length) return ''; const left = (s.dropped || []).map(i => perRound[i].round);
+    return ` (เฉลี่ยแค่ ${s.used} รอบ` + (left.length ? `: ไม่นับรอบ ${left.join(', ')} ที่ห่างจากรอบอื่นมากเกินไป` : '') + ')'; };
+  const allIn = perRound && ['hand_length', 'hand_width'].every(k => !sum[k] || sum[k].used === perRound.length);
+  $('meta').textContent = `ใช้ ${results.length} เฟรม จาก ${N} เฟรมที่เก็บ · ระยะกล้องถึง${byCard ? 'หลังมือ' : 'โต๊ะ'} ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` +
+    (byCard ? ` · สเกลจากบัตร (เจอบัตรใน ${cardsSeen}/${chosen.length} เฟรม, ทางยาวโฟกัส ${focal ? Math.round(focal.f) + ' px จากบัตร ' + focal.n + ' เฟรม' : 'ใช้ค่าประมาณ ' + Math.round(results[0].K[0]) + ' px'})` : '') + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
     (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม)` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '') +
-    (perRound ? ` · ค่าเฉลี่ยจาก ${perRound.length} รอบ: ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม., ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.` : '');
+    (perRound ? ` · ${allIn ? 'ค่าเฉลี่ยจาก' : 'ค่าจาก'} ${perRound.length} รอบ: ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม.${took('hand_length')}, ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.${took('hand_width')}` : '');
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
-  window.__result = {summary: sum, frames: results.length, total: N, dist, rejects, up,
+  window.__result = {source: byCard ? 'card' : 'scan', summary: sum, frames: results.length, total: N, dist, rejects, up, focal,
     rounds: perRound && perRound.map(p => ({round: p.round, hand_length: p.sum.hand_length && +p.sum.hand_length.median.toFixed(1), hand_width: p.sum.hand_width && +p.sum.hand_width.median.toFixed(1)})),
     per: results.map(r => ({k: r.k, round: roundOf(r.k), d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1), Wraw: r.m._hw_raw && +r.m._hw_raw.toFixed(1), sp: r.m._spread && +r.m._spread.toFixed(1),
       len: (r.lines.find(l => /^Len/.test(l[2])) || []).slice(0, 2).map(p => p.map(v => +v.toFixed(1))),     // crease (or wrist) point, fingertip (px)
-      L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
+      L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off,
+      card: r.card && {d: +r.card.d.toFixed(1), tilt: +r.card.tilt.toFixed(1), rms: +r.card.rms.toFixed(2), corners: r.card.corners.map(p => p.map(v => +v.toFixed(2)))}, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
   $('out').style.display = 'block';
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
   native({type: 'result', text: lastText, meta: $('meta').textContent});
 }
-window.runScan = base => runScan(base).catch(err => { say('ผิดพลาด: ' + (err && err.message ? err.message : err), 0); window.__error = String(err && err.stack || err); native({type: 'error', text: String(err && err.message || err)}); });
+const fail = err => { say('ผิดพลาด: ' + (err && err.message ? err.message : err), 0); window.__error = String(err && err.stack || err); native({type: 'error', text: String(err && err.message || err)}); };
+// (other names than the window's: in a plain page a function declared here is itself window.runScan)
+window.runScan = base => scanFromFolder(base).catch(fail);
+window.runFrames = (man, file) => scanFromFrames(man, file).catch(fail);
 $('copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(lastText); $('copied').textContent = 'คัดลอกแล้ว'; }
   catch (e) { native({type: 'copy', text: lastText}); $('copied').textContent = 'คัดลอกแล้ว'; }

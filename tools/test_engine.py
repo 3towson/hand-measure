@@ -7,10 +7,14 @@ the scans hold photos of a real hand and this repository is public.
     python -m playwright install chromium
     python tools/test_engine.py scans/2026-12-15_02-44-10          # one or more scan folders (or zips' parent folders)
     python tools/test_engine.py --mat scans/<scan on the mat>      # also find the printed mat in every frame
+    python tools/test_engine.py --seed scans/...                   # same random numbers every run (see below)
 
 It prints the summary the app would show, the hand-length frames that used the wrist crease, and any page error.
 With --mat it first prints, frame by frame, what the mat gives next to LiDAR and the app's camera pose (see
 print_mat); a scan made by tools/make_sim_scan.py also has truth.json, the true camera positions.
+The measurement samples at random (plane fit, colour model), so two runs of one scan differ a little (thumb length up
+to ~3 mm, hand length and width up to 0.1 mm). --seed replaces Math.random with a fixed sequence, so a code change that
+should not move the numbers can be checked to give exactly the same output.
 """
 import functools, http.server, json, math, os, sys, threading, time
 
@@ -69,7 +73,11 @@ def print_mat(rows, scan):
         print(f'     mat centre in the app\'s world: moves up to {max(math.dist(w, c) for w in world):.2f} mm from its median')
 
 
-def main(paths, mat=False):
+SEEDED = '''(() => { let a = 20261220; Math.random = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; })();'''
+
+
+def main(paths, mat=False, seed=False):
     from playwright.sync_api import sync_playwright
     port = serve()
     with sync_playwright() as p:
@@ -82,6 +90,8 @@ def main(paths, mat=False):
                 raise SystemExit(f'{scan} must be inside the repository (put it under scans/)')
             url = f'http://127.0.0.1:{port}/ios/HandMeasure/Engine/engine.html?scan=/' + rel.replace(os.sep, '/') + '/' + ('&mat' if mat else '')
             pg = b.new_page(viewport={'width': 430, 'height': 900})
+            if seed:
+                pg.add_init_script(SEEDED)
             errors = []
             pg.on('pageerror', lambda e: errors.append(str(e)[:300]))
             pg.goto(url)
@@ -122,7 +132,7 @@ def main(paths, mat=False):
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')     # the page's note is Thai; Windows pipes default to cp1252
-    args = [a for a in sys.argv[1:] if a != '--mat']
+    args = [a for a in sys.argv[1:] if a not in ('--mat', '--seed')]
     if not args:
         raise SystemExit(__doc__)
-    main(args, mat='--mat' in sys.argv[1:])
+    main(args, mat='--mat' in sys.argv[1:], seed='--seed' in sys.argv[1:])

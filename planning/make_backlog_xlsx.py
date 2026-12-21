@@ -1,4 +1,4 @@
-"""Build "Product Backlog.xlsx" from what the planning bots wrote (see planning/AGENTS.md).
+"""Build "Product Backlog.xlsx" from what the planning bots wrote in planning/out/.
 
     pip install openpyxl
     python planning/make_backlog_xlsx.py                      # reads planning/out/, writes planning/out/Product Backlog.xlsx
@@ -69,7 +69,7 @@ def header(ws, row, names, widths=None):
 
 
 def missing(ws, name):
-    ws['A1'] = f'ยังไม่มีไฟล์ {name}: รัน bot ที่เขียนไฟล์นี้ก่อน (ดู planning/AGENTS.md)'
+    ws['A1'] = f'ยังไม่มีไฟล์ {name}: รัน bot ที่เขียนไฟล์นี้ก่อน'
     ws['A1'].font = BOLD
 
 
@@ -251,7 +251,7 @@ def tech_cost_sheet(ws, costs, text):
 def main(srcdir, xlsx):
     rows = read_csv(os.path.join(srcdir, 'backlog.csv'))
     if rows is None:
-        raise SystemExit(f'no backlog.csv in {srcdir}: run bot 06-product-backlog first (planning/AGENTS.md)')
+        raise SystemExit(f'no backlog.csv in {srcdir}: run the product backlog bot first')
     sprints = read_csv(os.path.join(srcdir, 'sprint-plan.csv'))
     wb = Workbook()
     summary_sheet(wb.active, rows, sprints, srcdir)

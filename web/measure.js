@@ -94,13 +94,21 @@ const SPREAD_REF = 25, SPREAD_K = 0.10;
 
 // ------------------------------------------------------------------ per frame measurement
 const FH = {index: 8, middle: 8, ring: 7.5, little: 6.5, thumb: 9};   // height of each finger's centre line above the table (mm)
-function measureFrame(img, W, H, depth, conf, K, lm, up) {
+// Without LiDAR: height of the palm-side wrist crease above the table (the back of the hand). LiDAR read 42 mm (median
+// of 69 frames, quartiles 41.5-42.9) on the owner's 14 latest scans; with LiDAR's 35 mm fallback a card frame came out
+// 1.3 mm long. From one hand: wrists of other sizes will be off by a few mm, about 0.2 mm of hand length per mm.
+const CREASE_H_NO_DEPTH = 42;
+// Without LiDAR (depth null), opt.plane gives the table plane instead (the back of the hand, from a card on the palm:
+// web/card.js) and opt.exclude the card's outline, which is neither hand nor background; heights above the table are
+// then the anatomical constants below, and there is no palm thickness.
+function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // Which side of a right hand is in view: in image pixels (y down) the index knuckle turns one way from the little
   // finger's knuckle around the wrist with the palm up and the other way with the back up. Checked on 33 scans: every
   // frame of the palm-up ones but 8 of one early scan, and every frame of the two scans of the back of the hand.
   const side = (lm[5][0] - lm[0][0]) * (lm[17][1] - lm[0][1]) - (lm[5][1] - lm[0][1]) * (lm[17][0] - lm[0][0]);
   if ((side < 0) !== !!up) return {reject: up ? 'เห็นหลังมือ (หรือเป็นมือซ้าย) ต้องหงายฝ่ามือขวาขึ้น' : 'เห็นฝ่ามือ แต่ตั้งไว้เป็นคว่ำมือ'};
-  const dw = depth.w, dh = depth.h, sx = W / dw, sy = H / dh;
+  const hasDepth = !!depth, ex = opt && opt.exclude;
+  const dw = hasDepth ? depth.w : W, dh = hasDepth ? depth.h : H, sx = W / dw, sy = H / dh;
   const P3 =(i, j) => { const Z = depth.data[i * dw + j], u = (j + 0.5) * sx - 0.5, v = (i + 0.5) * sy - 0.5; return [(u - K[2]) / K[0] * Z, (v - K[3]) / K[1] * Z, Z]; };
   // table plane: the surface right around the fingers, where the hand rests. Points far away can be the floor
   // past the table edge, and points behind the wrist are the raised forearm, so neither is used.
@@ -112,7 +120,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
   const fingerPts = []; for (let k = 1; k <= 20; k++) fingerPts.push(lm[k]);
   for (const id of [[3, 4], [7, 8], [11, 12], [15, 16], [19, 20]]) { const a = lm[id[0]], b = lm[id[1]]; fingerPts.push([b[0] + (b[0] - a[0]) * 0.8, b[1] + (b[1] - a[1]) * 0.8]); }
   const near = [], far = [];
-  for (let i = 0; i < dh; i += 2) for (let j = 0; j < dw; j += 2) {
+  if (hasDepth) for (let i = 0; i < dh; i += 2) for (let j = 0; j < dw; j += 2) {
     const Z = depth.data[i * dw + j];
     if (Z < 100 || Z > 1500 || (conf && conf.data[i * dw + j] < 2)) continue;
     const u = (j + 0.5) * sx, v = (i + 0.5) * sy, q = [u, v];
@@ -122,17 +130,17 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
     let dmin = 1e9; for (const f of fingerPts) dmin = Math.min(dmin, Math.hypot(u - f[0], v - f[1]));
     if (dmin > 0.3 * span && dmin < 1.3 * span) near.push(P3(i, j));
   }
-  const pl = fitPlane(near.length >= 120 ? near : far);
+  const pl = hasDepth ? fitPlane(near.length >= 120 ? near : far) : opt.plane;
   if (!pl) return {reject: 'หาพื้นโต๊ะไม่เจอ'};
   const tilt = Math.acos(Math.abs(pl.n[2])) * 180 / Math.PI;
   if (tilt > 35) return {reject: 'กล้องเอียงเกินไป'};
-  const height = new Float32Array(dw * dh);
-  for (let i = 0; i < dh; i++) for (let j = 0; j < dw; j++) {
+  const height = hasDepth ? new Float32Array(dw * dh) : null;
+  if (hasDepth) for (let i = 0; i < dh; i++) for (let j = 0; j < dw; j++) {
     const Z = depth.data[i * dw + j];
     height[i * dw + j] = (Z > 100 && Z < 1500) ? dot(pl.n, P3(i, j)) + pl.d : 0;
   }
-  const hAt = (x, y) => { const j = Math.floor((x + 0.5) / sx), i = Math.floor((y + 0.5) / sy); return (i >= 0 && j >= 0 && i < dh && j < dw) ? height[i * dw + j] : 0; };
-  const hSample = (list, q) => { const v = []; for (const p of list) { const j = Math.floor((p[0] + 0.5) / sx), i = Math.floor((p[1] + 0.5) / sy); if (i >= 0 && j >= 0 && i < dh && j < dw && (!conf || conf.data[i * dw + j] >= 1)) v.push(height[i * dw + j]); } return v.length >= 3 ? pct(v, q) : null; };
+  const hAt = (x, y) => { if (!hasDepth) return 0; const j = Math.floor((x + 0.5) / sx), i = Math.floor((y + 0.5) / sy); return (i >= 0 && j >= 0 && i < dh && j < dw) ? height[i * dw + j] : 0; };
+  const hSample = (list, q) => { if (!hasDepth) return null; const v = []; for (const p of list) { const j = Math.floor((p[0] + 0.5) / sx), i = Math.floor((p[1] + 0.5) / sy); if (i >= 0 && j >= 0 && i < dh && j < dw && (!conf || conf.data[i * dw + j] >= 1)) v.push(height[i * dw + j]); } return v.length >= 3 ? pct(v, q) : null; };
 
   // colour model + hand mask on a downscaled region of interest
   const fw = span / 3.3;
@@ -150,6 +158,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
   const skin = [], bg = [];
   for (let k = 0; k < 4000; k++) {
     const x = (Math.random() * mw) | 0, y = (Math.random() * mh) | 0, X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, d = distSeg([X, Y]), c = lab.subarray((y * mw + x) * 3, (y * mw + x) * 3 + 3);
+    if (ex && inPoly([X, Y], ex)) continue;
     if (d < 0.18 * fw) skin.push([...c]); else if (d > 1.3 * fw && hAt(X, Y) < 1.5) bg.push([...c]);
   }
   if (skin.length < 30 || bg.length < 30) return {reject: 'แยกมือจากพื้นหลังไม่ได้'};
@@ -157,17 +166,23 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
   const S = stats(skin), B = stats(bg);
   const score = (c, M) => (c[0] - M.m[0]) ** 2 / M.v[0] + (c[1] - M.m[1]) ** 2 / M.v[1] + (c[2] - M.m[2]) ** 2 / M.v[2] + Math.log(M.v[0] * M.v[1] * M.v[2]);
   let mask = new Uint8Array(mw * mh);
+  const onCard = ex ? new Uint8Array(mw * mh) : null;          // the card's pixels: not hand, but the hand goes on under it
   for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
     const o = y * mw + x, c = lab.subarray(o * 3, o * 3 + 3), X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, h = hAt(X, Y);
     let d = score(c, B) - score(c, S);
-    if (h > 5) d += 2; else if (h < 0.8) d -= 2;
-    mask[o] = d > 0 ? 1 : 0;
+    if (hasDepth) { if (h > 5) d += 2; else if (h < 0.8) d -= 2; }
+    if (ex && inPoly([X, Y], ex)) onCard[o] = 1;
+    mask[o] = d > 0 && !(onCard && onCard[o]) ? 1 : 0;
   }
   // keep the component that holds the palm, close tiny gaps
-  const keep = new Uint8Array(mw * mh), st = [];
-  const sx0 = Math.round((cen[0] - X0) * s), sy0 = Math.round((cen[1] - Y0) * s);
-  if (sx0 >= 0 && sy0 >= 0 && sx0 < mw && sy0 < mh && mask[sy0 * mw + sx0]) st.push(sy0 * mw + sx0);
-  while (st.length) { const o = st.pop(); if (keep[o] || !mask[o]) continue; keep[o] = 1; const x = o % mw, y = (o / mw) | 0; if (x > 0) st.push(o - 1); if (x < mw - 1) st.push(o + 1); if (y > 0) st.push(o - mw); if (y < mh - 1) st.push(o + mw); }
+  // (a card across the palm would cut the wrist off the fingers: the search walks across it)
+  const keep = new Uint8Array(mw * mh), seen = onCard ? new Uint8Array(mw * mh) : keep, st = [];
+  // the palm's centre, or without LiDAR where a card may cover it, the first of the knuckles and wrist inside the mask
+  for (const p of hasDepth ? [cen] : [cen, lm[9], lm[13], lm[5], lm[0]]) {
+    const sx0 = Math.round((p[0] - X0) * s), sy0 = Math.round((p[1] - Y0) * s);
+    if (sx0 >= 0 && sy0 >= 0 && sx0 < mw && sy0 < mh && mask[sy0 * mw + sx0]) { st.push(sy0 * mw + sx0); break; }
+  }
+  while (st.length) { const o = st.pop(); if (seen[o] || !(mask[o] || (onCard && onCard[o]))) continue; seen[o] = 1; if (mask[o]) keep[o] = 1; const x = o % mw, y = (o / mw) | 0; if (x > 0) st.push(o - 1); if (x < mw - 1) st.push(o + 1); if (y > 0) st.push(o - mw); if (y < mh - 1) st.push(o + mw); }
   if (st.length === 0 && keep.reduce((a, b) => a + b, 0) > 50) mask = keep;
   const inMask = (X, Y) => { const x = Math.floor((X - X0) * s), y = Math.floor((Y - Y0) * s); return x >= 0 && y >= 0 && x < mw && y < mh ? mask[y * mw + x] : -1; };
 
@@ -206,7 +221,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up) {
     const ax = unit2(v2(lm[0], lm[9])), pr = [-ax[1], ax[0]];
     const hw = [];
     for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const v = hAt(lm[0][0] + dx * sx, lm[0][1] + dy * sy); if (v > 5) hw.push(v); }
-    const hW = hw.length > 10 ? Math.min(60, Math.max(15, median(hw))) : 35;
+    const hW = hw.length > 10 ? Math.min(60, Math.max(15, median(hw))) : hasDepth ? 35 : CREASE_H_NO_DEPTH;
     const mmpx = dist3(to3d(lm[0], hW, K, pl), to3d([lm[0][0] + ax[0] * 20, lm[0][1] + ax[1] * 20], hW, K, pl)) / 20;
     const T1 = 12, dt = 0.25, all = [];
     for (let t = -40; t <= T1 + 1e-9; t += dt) {
@@ -475,12 +490,14 @@ function summarize(results, up) {
 function combineRounds(sums) {
   const out = {};
   for (const [k] of METRICS) {
-    const v = sums.map(s => s[k]).filter(Boolean);
+    const v = sums.map((s, i) => s[k] && {x: s[k], i}).filter(Boolean);
     if (!v.length) { out[k] = null; continue; }
-    const vals = v.map(x => x.median), md = median(vals);
-    const keep = vals.length >= 3 ? vals.filter(x => Math.abs(x - md) <= Math.max(2, 0.02 * md)) : vals;
+    const vals = v.map(o => o.x.median), md = median(vals);
+    const ok = x => vals.length < 3 || Math.abs(x - md) <= Math.max(2, 0.02 * md);
+    const keep = vals.filter(ok);
+    // used: how many rounds went into the mean; dropped: the indexes (into sums) of rounds left out as too far off
     out[k] = {median: keep.reduce((a, b) => a + b, 0) / keep.length, p25: Math.min(...vals), p75: Math.max(...vals),
-      n: v.reduce((a, x) => a + x.n, 0), rounds: vals};
+      n: v.reduce((a, o) => a + o.x.n, 0), rounds: vals, used: keep.length, dropped: v.filter(o => !ok(o.x.median)).map(o => o.i)};
   }
   const used = sums.filter(s => s._crease.used);
   out._crease = {found: sums.reduce((a, s) => a + s._crease.found, 0), of: sums.reduce((a, s) => a + s._crease.of, 0)};
@@ -490,6 +507,31 @@ function combineRounds(sums) {
   out._mv = sums[0]._mv;
   out._down = sums[0]._down;
   return out;
+}
+// Hand values typed in by the user, for anyone without LiDAR or the printed mat (backlog E1-04): hand length and hand
+// width only, the two values that matter most. The summary has the same shape as summarize's, so whatever reads a scan
+// result (the 3D hand, the fit score) reads this one too; every other value is null, as on a scan that could not
+// measure it. The limits are wide on purpose: they catch typing errors (centimetres for millimetres, swapped boxes),
+// not unusual hands; adult hands are roughly 160-210 mm long and 70-100 mm wide at the knuckles.
+const MANUAL_LIMITS = {hand_length: [120, 250], hand_width: [50, 130]};
+function manualHand(input) {
+  const errors = {}, vals = {};
+  for (const [k, [lo, hi]] of Object.entries(MANUAL_LIMITS)) {
+    const label = METRICS.find(m => m[0] === k)[1], raw = input[k] == null ? '' : String(input[k]).trim().replace(',', '.');
+    const x = raw === '' ? NaN : Number(raw);
+    if (raw === '') errors[k] = `ใส่${label}`;
+    else if (!isFinite(x)) errors[k] = 'ใส่เป็นตัวเลข';
+    else if (x <= 0) errors[k] = 'ต้องมากกว่า 0';
+    else if (x < lo || x > hi) errors[k] = `${label}ต้องอยู่ระหว่าง ${lo}–${hi} มม.` +
+      (x * 10 >= lo && x * 10 <= hi ? ` ถ้าวัดเป็นเซนติเมตร ให้คูณ 10 (${x} ซม. = ${+(x * 10).toFixed(1)} มม.)` : '');
+    else vals[k] = Math.round(x * 10) / 10;
+  }
+  if (!Object.keys(errors).length && !(vals.hand_width / vals.hand_length >= 0.3 && vals.hand_width / vals.hand_length <= 0.65))
+    errors.hand_width = 'ความกว้างมือไม่เข้ากับความยาวมือ (ปกติราวครึ่งหนึ่งของความยาว) ใส่สลับช่องหรือเปล่า';
+  if (Object.keys(errors).length) return {errors};
+  const summary = {};
+  for (const [k] of METRICS) summary[k] = k in vals ? {median: vals[k], p25: vals[k], p75: vals[k], n: 1, manual: true} : null;
+  return {summary};
 }
 function renderTable(sum) {
   let html = '', g = 0;
@@ -543,7 +585,9 @@ function drawBest(best, W, H) {
     const ox = u[0] < -0.3 ? ax - tw : u[0] > 0.3 ? ax : ax - tw / 2, oy = u[1] > 0.3 ? ay + fs : u[1] < -0.3 ? ay : ay + fs / 2;
     g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(label, ox, oy); g.fillStyle = '#f5c400'; g.fillText(label, ox, oy);
   }
-  // height map
+  // height map (none without LiDAR)
+  $('hv').parentElement.style.display = best.height ? '' : 'none';
+  if (!best.height) return;
   const hv = $('hv'), dw = best.depthW, dh = best.depthH, j0 = Math.floor(x0 / W * dw), j1 = Math.ceil(x1 / W * dw), i0 = Math.floor(y0 / H * dh), i1 = Math.ceil(y1 / H * dh);
   hv.width = Math.max(1, j1 - j0); hv.height = Math.max(1, i1 - i0);
   const hg = hv.getContext('2d'), im = hg.createImageData(hv.width, hv.height);
