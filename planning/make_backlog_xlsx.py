@@ -176,7 +176,7 @@ def summary_sheet(ws, rows, sprints, srcdir):
                 ws.cell(row=r, column=c, value=pts([x for x in rows if x.get('sprint') == s and (x.get('owner') or '(ว่าง)') == o]))
     if sprints is None:
         r += 2
-        ws.cell(row=r, column=1, value='ยังไม่มี sprint-plan.csv: รัน bot 08-sprint-planner')
+        ws.cell(row=r, column=1, value='ยังไม่มีไฟล์ sprint-plan.csv')
 
 
 def bmc_sheet(ws, text):

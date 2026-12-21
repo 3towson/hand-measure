@@ -1,0 +1,20 @@
+﻿item,category,when,cost_usd,cost_thb,required,note
+เครดิต AI ของอาจารย์ (OpenRouter),ai,one-time,10,350,now,1 USD = 35 THB (สมมติ); งบทั้งกลุ่มตาม BRIEF ใช้กับ Claude Code เขียนโค้ด และ Hermes ตรวจโค้ด/ทำ backlog
+Apple ID ฟรี (เซ็นแอปเอง),software,one-time,0,0,now,ติดตั้งแอปบนเครื่องตัวเองได้ ต้องติดตั้งใหม่ทุก 7 วัน เหมาะกับช่วงพัฒนา
+Apple Developer Program,service,yearly,99,3465,later,ต้องมีเมื่อขึ้น App Store หรือใช้ TestFlight นานกว่า 7 วัน; ราคาต่อปีตาม BRIEF
+GitHub Actions (repo สาธารณะ),service,monthly,0,0,now,ใช้ build/เซ็นแอป iOS แทนเครื่อง Mac; repo public ใช้ฟรี
+GitHub Pages,service,monthly,0,0,now,โฮสต์หน้าเว็บ three.js จาก branch main; ฟรีสำหรับ repo สาธารณะ
+Cloudflare Pages (ทางเลือกแทน Pages),service,monthly,0,0,optional,ฟรี tier; สะดวกถ้าต้องใช้โดเมนของตัวเอง + HTTPS
+โดเมน .com,service,yearly,11.17,391,optional,ประมาณ: ราคาต่อปีที่ Cloudflare ราว 11.17 USD (ค้น 2026-12); ไม่จำเป็นถ้าใช้ชื่อ github.io
+three.js,software,one-time,0,0,now,ไลเซนส์ MIT ใช้เชิงพาณิชย์ได้
+js-aruco2,software,one-time,0,0,now,อ่านเครื่องหมาย ArUco บนแผ่นวัด A4; มีอยู่ใน web/vendor แล้ว
+Blender,software,one-time,0,0,now,GPL แต่โมเดลที่สร้างออกมาไม่ติด GPL; ใช้ขึ้นรูปโมเดลเมาส์และมือ 3D
+Figma (free plan),software,monthly,0,0,optional,ออกแบบหน้าจอ/สตอรีบอร์ด; free tier พอสำหรับทีม 3 คน
+กระดาษ + พิมพ์แผ่นวัด A4 (ราว 10 แผ่น),other,one-time,1,35,now,ประมาณ: ร้านถ่ายเอกสารราว 3-4 บาท/แผ่น; ต้องพิมพ์แบบ Actual size 100%
+iPhone รุ่น Pro มือสอง (เครื่องทดสอบ LiDAR),hardware,one-time,400,14000,later,"ประมาณ: ราคารับซื้อเกรด A 256GB 15,000 บาท (ค้น 2026-12) ช่วงตลาดมือสองราว 12,000-15,000; ทีมมีอย่างน้อย 1 เครื่องอยู่แล้ว (สมมติฐาน)"
+Mac เช่าใช้บน cloud (เฉพาะถ้าจำเป็น),service,monthly,25,875,optional,ประมาณ; ปกติไม่ต้องใช้เพราะ build บน GitHub Actions
+Google Play Console,service,one-time,25,875,optional,เฉพาะถ้าทำแอป Android จริง ซึ่งตอนนี้แนะนำว่ายังไม่ทำ
+"เมาส์ทดสอบ 4 รุ่น (Beast X V2, Mini V2, G Pro X Superlight, Viper V3 Pro)",hardware,one-time,0,0,now,ทีมมีอยู่แล้ว (สมมติฐาน); ถ้าต้องซื้อเพิ่มเอง ประมาณ 40-60 USD/รุ่น
+โมเดลมือ MANO (ถ้าจะใช้),software,one-time,0,0,optional,ฟรีแต่ห้ามใช้เชิงพาณิชย์ ต้องขออนุญาต MPI — แนะนำไม่ใช้ สร้างมือเองใน three.js
+ที่เก็บไฟล์สแกน (เครื่องของทีมเอง),other,monthly,0,0,now,ไม่มีค่าใช้จ่าย; ห้ามขึ้น cloud สาธารณะหรือ commit ลง repo (PDPA)
+เวลาทีม 3 คน (ราว 25-35 วัน-คน),other,one-time,0,0,now,ไม่มีค่าใช้จ่ายเป็นเงิน แต่เป็นต้นทุนที่จำกัดที่สุดของโปรเจกต์
