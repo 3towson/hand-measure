@@ -80,7 +80,7 @@ AI ช่วยหาข้อมูล เขียนสคริปต์ Ble
 | `models/mouse/beast-x-v2/`, `models/mouse/beast-x-mini-v2/` | โมเดลเมาส์ WLmouse | ไมร่า |
 | `models/mouse/g-pro-x-superlight/`, `models/mouse/viper-v3-pro/` | โมเดลเมาส์ Logitech, Razer | บุ้งกี๋ |
 | `ios/`, `web/`, `tools/`, `mat/` | แอปวัดมือ โค้ดวัด แผ่นวัด | มอส |
-| `planning/` | Product Backlog และ bot วางแผน | ทั้งทีม (มอสรัน bot) |
+| `planning/` | BRIEF และ Product Backlog | ทั้งทีม (มอสทำ backlog) |
 | มือ 3D, ท่าจับ, หน้าแสดงผล | ตั้งโฟลเดอร์เมื่อเริ่มงานนั้น | ตาม sprint |
 
 ## โมเดลเมาส์ 3D
@@ -105,5 +105,5 @@ AI ช่วยหาข้อมูล เขียนสคริปต์ Ble
 
 ## AI ของทีม
 
-มอสใช้ Claude Code เขียนโค้ดแอป และ Hermes (ใช้เครดิตที่อาจารย์ให้ มีจำกัด อยู่บนเครื่องมอส) ตรวจโค้ดและรัน bot วางแผน
+มอสใช้ Claude Code เขียนโค้ดแอป และ Hermes (ใช้เครดิตที่อาจารย์ให้ มีจำกัด อยู่บนเครื่องมอส) ตรวจโค้ดและช่วยทำ Product Backlog
 อยากให้ Hermes ช่วยรีวิว PR ไหน บอกมอสพร้อมชื่อ branch

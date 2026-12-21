@@ -258,7 +258,7 @@ claude
 
 ---
 
-## 11. Hermes (ตัวตรวจโค้ดและ bot วางแผน) บนอีกเครื่อง
+## 11. Hermes (ตัวตรวจโค้ด) บนอีกเครื่อง
 
 Hermes ไม่ซิงก์ข้ามเครื่อง: แอป, provider, คีย์ของอาจารย์, โปรเจกต์ และประวัติ session อยู่ในเครื่องที่ตั้งเท่านั้น
 ส่วนผลงาน (ผลรีวิวใน `reviews/`, backlog ใน `planning/out/`) อยู่ใน branch `hermes/review` บน GitHub ใช้ร่วมกันได้
@@ -280,4 +280,4 @@ Hermes ไม่ซิงก์ข้ามเครื่อง: แอป, pro
    แล้วกด + เพื่อเปิด session ในโฟลเดอร์นั้น
 
 ใช้งาน: ก่อนสั่ง Hermes ให้ `git pull` ในโฟลเดอร์ของ Hermes, หลัง Hermes ทำเสร็จให้ Claude ตรวจผลแล้ว push branch
-`hermes/review` (เมื่อเจ้าของตกลง) · รีวิว: บอก Hermes ให้อ่าน `docs/agents/hermes-review.md` · ชุด bot วางแผน: `planning/AGENTS.md`
+`hermes/review` (เมื่อเจ้าของตกลง) · รีวิว: บอก Hermes ให้อ่าน `docs/agents/hermes-review.md` · bot วางแผน: ตั้งตามโน้ตส่วนตัวของมอส (ไม่อยู่ใน repo)
