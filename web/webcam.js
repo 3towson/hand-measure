@@ -9,6 +9,9 @@
   const cv = document.createElement('canvas'), g = cv.getContext('2d', {willReadFrequently: true});
   let stream = null, hands = null, pending = null, W = 0, H = 0, K0 = null;
   let collecting = false, shots = [], prevLm = null, still = 0, lastShot = 0, busy = false, man = null, files = {};
+  // for fixing the page on real cameras: the last 24 frames with a tracked right hand, one every 1.5 s, with what the
+  // checks said; "บันทึกภาพไว้ให้ตรวจ" saves them as a zip in the scan layout (stays on this computer like the rest)
+  let dbg = [], lastDbg = 0;
   const hint = t => { $('hint').textContent = t; };
 
   async function initHands() {
@@ -93,8 +96,16 @@
         // still: no point moved more than 1.5% of the knuckle span since the last frame, two frames running
         const moved = lm && prevLm ? Math.max(...lm.map((p, i) => len2(v2(p, prevLm[i])))) / len2(v2(lm[5], lm[17])) : 1;
         still = moved < 0.015 ? still + 1 : 0; prevLm = lm;
-        const dark = lm && wristLight(lm, img) < 90 ? ' · แสงน้อย เปิดไฟให้สว่างขึ้น (ต้องเห็นรอยพับข้อมือ)' : '';
-        hint((st.ok ? (still >= 2 ? 'พร้อม' : 'ถือนิ่ง ๆ') : st.msg) + dark);
+        const light = lm ? wristLight(lm, img) : 0, dark = lm && light < 90 ? ' · แสงน้อย เปิดไฟให้สว่างขึ้น (ต้องเห็นรอยพับข้อมือ)' : '';
+        const why = st.ok ? (still >= 2 ? 'พร้อม' : 'ถือนิ่ง ๆ') : st.msg;
+        hint(why + dark);
+        if (lm && performance.now() - lastDbg > 1500) {
+          lastDbg = performance.now();
+          const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.92));
+          dbg.push({blob, lm, why, light: Math.round(light), moved: +moved.toFixed(4), card: st.card ? st.card.corners.map(p => p.map(v => +v.toFixed(1))) : null});
+          if (dbg.length > 24) dbg.shift();
+          $('dbgBtn').disabled = false; $('dbgBtn').textContent = `บันทึกภาพไว้ให้ตรวจ (${dbg.length} ภาพ)`;
+        }
         if (collecting && st.ok && still >= 2 && performance.now() - lastShot > 350) {
           const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.92));
           shots.push({blob, lm}); lastShot = performance.now();
@@ -166,12 +177,20 @@
     $('out').style.display = 'none'; $('saveBtn').disabled = true; $('shotBtn').disabled = true;
     say(`เก็บภาพ 0/${N_SHOTS}: ถือมือกับบัตรนิ่ง ๆ ตามคำแนะนำใต้ภาพ`, 0);
   });
-  $('saveBtn').addEventListener('click', async () => {
-    const enc = new TextEncoder(), list = [{name: 'manifest.json', data: enc.encode(JSON.stringify(man))}];
-    for (const f of man.frames) list.push({name: f.jpg, data: new Uint8Array(await files[f.jpg].arrayBuffer())});
+  async function download(prefix, mf, blobs) {
+    const enc = new TextEncoder(), list = [{name: 'manifest.json', data: enc.encode(JSON.stringify(mf))}];
+    for (const f of mf.frames) list.push({name: f.jpg, data: new Uint8Array(await blobs[f.jpg].arrayBuffer())});
     const a = document.createElement('a'), d = new Date(), z = n => String(n).padStart(2, '0');
     a.href = URL.createObjectURL(zipStore(list));
-    a.download = `webcam_${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}.zip`;
+    a.download = `${prefix}_${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}.zip`;
     a.click();
+  }
+  $('saveBtn').addEventListener('click', () => download('webcam', man, files));
+  $('dbgBtn').addEventListener('click', () => {
+    const track0 = stream && stream.getVideoTracks()[0], blobs = {};
+    const mf = {source: 'webcam-debug', palmUp: true, focal: 'guess', image: {w: W, h: H}, camera: {label: track0 ? track0.label : '', hfov: HFOV},
+      frames: dbg.map((s, k) => ({jpg: `dbg_${String(k).padStart(2, '0')}.jpg`, lm: s.lm.map(p => p.map(v => +v.toFixed(2))), K: K0, why: s.why, light: s.light, moved: s.moved, card: s.card}))};
+    mf.frames.forEach((f, k) => { blobs[f.jpg] = dbg[k].blob; });
+    return download('webcam-debug', mf, blobs);
   });
 })();
