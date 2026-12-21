@@ -33,6 +33,8 @@ final class FrontDepthModel: NSObject, ObservableObject, AVCaptureDataOutputSync
     private let ci = CIContext()
     private let tick = UIImpactFeedbackGenerator(style: .light)
     private var configured = false
+    private var generation = 0                      // main thread: counts starts
+    private var liveGeneration = 0                  // sessionQueue: the start still wanted; stop() sets it to 0
 
     // touched on dataQueue only
     private var lastLook = 0.0, lastSave = 0.0, count = 0, inFlight = 0, active = false
@@ -60,11 +62,17 @@ final class FrontDepthModel: NSObject, ObservableObject, AVCaptureDataOutputSync
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let d = docs.appendingPathComponent("FrontScans", isDirectory: true).appendingPathComponent(fmt.string(from: Date()), isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        // The permission answer can come back after the user pressed หยุด or left the screen (Hermes review
+        // 2026-12-19): only the start still wanted may configure and run the camera.
+        generation += 1
+        let gen = generation
+        sessionQueue.async { self.liveGeneration = gen }
         AVCaptureDevice.requestAccess(for: .video) { ok in
-            guard ok else { DispatchQueue.main.async { self.status = "ไม่ได้รับอนุญาตให้ใช้กล้อง"; self.running = false }; return }
+            guard ok else { DispatchQueue.main.async { self.failStart("ไม่ได้รับอนุญาตให้ใช้กล้อง", gen, d) }; return }
             self.sessionQueue.async {
+                guard self.liveGeneration == gen else { return }
                 if !self.configured && !self.configure() {
-                    DispatchQueue.main.async { self.status = "เครื่องนี้ใช้กล้องหน้าวัดความลึกไม่ได้"; self.running = false }
+                    DispatchQueue.main.async { self.failStart("เครื่องนี้ใช้กล้องหน้าวัดความลึกไม่ได้", gen, d) }
                     return
                 }
                 self.dataQueue.sync {
@@ -76,12 +84,27 @@ final class FrontDepthModel: NSObject, ObservableObject, AVCaptureDataOutputSync
         }
     }
 
-    func stop() {
-        guard running else { return }
+    // A start that could not open the camera: undo what start() turned on, as stop() does, and drop the empty folder
+    // (Hermes review 2026-12-19: the screen stayed awake and motion updates kept running).
+    private func failStart(_ message: String, _ gen: Int, _ folder: URL) {
+        guard gen == generation else { return }     // a newer start owns the screen (and maybe a folder of that name)
+        if running { status = message; endRun() }
+        sessionQueue.async { if self.liveGeneration == gen { self.liveGeneration = 0 } }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    // what start() turned on in the app: back to normal (a method named after NSObject's -release would clash)
+    private func endRun() {
         running = false
         UIApplication.shared.isIdleTimerDisabled = false
         motion.stopDeviceMotionUpdates()
+    }
+
+    func stop() {
+        guard running else { return }
+        endRun()
         sessionQueue.async {
+            self.liveGeneration = 0
             self.session.stopRunning()
             self.dataQueue.sync { self.active = false }
             self.finish()
