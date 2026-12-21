@@ -22,7 +22,7 @@
 
 **วิธีทำงานร่วมกัน (2026-12-19):** `main` ห้าม push ตรง ทุกงานผ่าน Pull Request จาก branch สั้น ๆ ชื่อ `ชื่อ/รหัสงาน-คำอธิบาย` (1 งานใน backlog = 1 branch) รีวิว 1 คน แล้วรวมแบบ squash · คู่มือทีม `CONTRIBUTING-TH.md` · โมเดลเมาส์อยู่ใน `models/mouse/<รุ่น>/` (กติกาใน `models/README.md`) · แอปบน branch สร้าง IPA ให้ลองบนเครื่องได้ก่อนรวม
 
-**ทำงานแบบ sprint (อาจารย์กำหนด):** Product Backlog ทำด้วย bot 8 ตัวใน Hermes ตาม `planning/AGENTS.md` (ข้อมูลตั้งต้นใน `planning/BRIEF.md`, คำสั่งแต่ละตัวใน `planning/bots/*/SOUL.md`) ได้ `planning/out/Product Backlog.xlsx` ด้วย `python planning/make_backlog_xlsx.py` · ก่อน Sprint Planning ทุกครั้ง อัปเดต BRIEF แล้วรัน bot 6 → 7 → 8
+**ทำงานแบบ sprint (อาจารย์กำหนด):** มอสทำ Product Backlog ด้วย bot ใน Hermes บนเครื่องตัวเอง (วิธีตั้ง bot เก็บไว้ส่วนตัว ไม่อยู่ใน repo) ข้อมูลตั้งต้นอยู่ใน `planning/BRIEF.md` ได้ `planning/out/Product Backlog.xlsx` ด้วย `python planning/make_backlog_xlsx.py` · ก่อน Sprint Planning ทุกครั้ง อัปเดต BRIEF แล้วให้มอสรัน bot ใหม่
 
 ## เรื่องที่ยังไม่รู้ (เติมเมื่อรู้)
 

@@ -25,8 +25,8 @@ run `tools/*.py`: those belong to the measuring app. You do not need `scans/` (i
 Work that is not assigned yet (3D hand, grips and score, results page, tests with people) follows the sprint plan;
 ask the person which backlog item they are on.
 
-Special roles on มอส's PC: Hermes as code reviewer → `docs/agents/hermes-review.md`; the planning bots that build the
-Product Backlog → `planning/AGENTS.md`.
+Special roles on มอส's PC: Hermes as code reviewer → `docs/agents/hermes-review.md`. มอส makes the Product Backlog
+with his own planning bots, which are not in this repo.
 
 ## Branches and Pull Requests (everyone)
 
