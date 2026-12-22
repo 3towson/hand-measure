@@ -79,8 +79,8 @@ def main():
     ap.add_argument('--old', default='main', help='the git version to compare with (default: main)')
     ap.add_argument('--jobs', type=int, default=min(6, max(1, (os.cpu_count() or 2) // 2)), help='browsers at once')
     a = ap.parse_args()
-    if min(a.hands, a.frames, a.jobs) < 1:
-        ap.error('hands, frames and --jobs must be at least 1')
+    if min(a.hands, a.jobs) < 1 or a.frames < 3:
+        ap.error('at least 1 hand, 1 job and 3 frames (summarize shows no hand length from fewer)')
     old = subprocess.run(['git', 'show', f'{a.old}:web/measure.js'], cwd=ROOT, capture_output=True)
     if old.returncode:
         raise SystemExit(f'git has no web/measure.js at {a.old}: {old.stderr.decode("utf-8", "replace").strip()}')
