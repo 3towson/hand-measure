@@ -16,7 +16,7 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 
 | Path | What |
 |---|---|
-| `web/measure.js` | **The measuring code, shared by every platform.** `measureFrame` measures one frame, `findCrease` finds the wrist crease (palm-up), `summarize` takes medians, `renderTable` fills the results, `CIRC_K` turns finger width into circumference, `FH` holds finger heights above the table, `manualHand` checks hand length and width typed in by the user (`MANUAL_LIMITS`, backlog E1-04) and returns a summary shaped like `summarize`'s (every other value null). `alongFinger` and `fingerShape` give the fingers' shape for the 3D hand (E4-05, `window.__result.shape`): per finger the three segments (adding up to the finger length), the width every 5 mm from the tip, and `from`: 'scan' or 'estimate' for the length and the segments; `renderShape` shows the segments (`~` = estimated). Without depth (`measureFrame(..., null, null, K, lm, up, {plane, exclude})`) it measures against a given plane (the back of the hand, from a card) with heights from `FH` and `CREASE_H_NO_DEPTH`; the LiDAR path is unchanged (same output with `test_engine.py --seed`). |
+| `web/measure.js` | **The measuring code, shared by every platform.** `measureFrame` measures one frame, `findCrease` finds the wrist crease (palm-up), `summarize` takes medians, `renderTable` fills the results, `CIRC_K` turns finger width into circumference, `FH` holds finger heights above the table, `manualHand` checks hand length and width typed in by the user (`MANUAL_LIMITS`, backlog E1-04) and returns a summary shaped like `summarize`'s (every other value null). `alongFinger` and `fingerShape` give the fingers' shape for the 3D hand (E4-05, `window.__result.shape`): per finger the three segments (adding up to the finger length), the width every 5 mm from the tip, and `from`: 'scan' or 'estimate' for the length and the segments; `renderShape` shows the segments (`~` = estimated). `fleshEnd` keeps long nails out of the finger and hand length. Without depth (`measureFrame(..., null, null, K, lm, up, {plane, exclude})`) it measures against a given plane (the back of the hand, from a card) with heights from `FH` and `CREASE_H_NO_DEPTH`; the LiDAR path is unchanged (same output with `test_engine.py --seed`). |
 | `index.html` | The LiDAR web page (GitHub Pages): markup only. Loads `web/style.css`, MediaPipe from CDN, `web/measure.js`, `web/stray.js`, then `web/manual.js`. Its `<section id="out">` is also the app's results section. |
 | `web/stray.js` | Web page only: reads Stray Scanner zips (own zip/PNG readers), tracks the hand with MediaPipe, runs the measurement. |
 | `web/manual.js` | Web page only: the "กรอกค่ามือเอง" form (`#manual`, for anyone without an iPhone Pro). Good values go to `window.__result` with `source: 'manual'`; a scan's result has `source: 'scan'`. The 3D hand and fit score should read either. |
@@ -31,7 +31,7 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `tools/test_card.py`, `tools/card_test.html`, `tools/card_test.js` | Card path on real frames before there is a webcam scan: draws a card on the palm of LiDAR scan frames where LiDAR puts the palm's surface, finds it, measures without depth and compares with LiDAR (true palm thickness / 30 mm / guessed focal length). |
 | `tools/test_webcam.py` | webcam.html end to end in headless Chrome with a fake camera playing such frames (`scans/_fake_webcam.y4m`); needs the internet (MediaPipe CDN). |
 | `tools/test_manual.py` | Checks `manualHand` (good and bad values, same result twice) and the web page's form, headless, offline. |
-| `tools/test_shape.py` | Checks `fingerShape` headless, offline: a drawn hand with known creases and widths (tracked joints put wrong on purpose), and that whatever is not measured is marked as estimated. |
+| `tools/test_shape.py` | Checks `fingerShape` headless, offline: a drawn hand with known creases and widths (tracked joints put wrong on purpose), the same hand with long nails, and that whatever is not measured is marked as estimated. |
 | `tools/make_sim_scan.py` | Simulated app scan of the mat (flat hand, 15 frames from the 5 guidance directions, true camera positions in `truth.json`) in `scans/sim-mat/`, to check the mat code. Needs numpy and pillow. |
 | `tools/shift_wrist.py` | Copies a scan with the wrist landmark moved toward the knuckles (what dim light does) to check the crease search. |
 | `tools/stray_to_app.py`, `tools/scan_diag.py` | Convert a Stray Scanner folder to the app format (needs mediapipe 0.10.21, Python ≤ 3.12, ffmpeg); per-frame plane/height diagnosis. |
@@ -165,7 +165,7 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
   the knuckles (and cut the wrist off the hand mask), so the page asks for it upright. No real webcam scan yet.
 - Mat (2026-12-17, simulated scan only): read in 15/15 frames, camera position within 0.06–0.94 mm of the truth,
   table plane within 0.13° and 0.2 mm of LiDAR. Not yet tried on a photo of the printed mat.
-- Finger segments (2026-12-23, E4-05; 49 real scans, seeded: every earlier value exactly as before, about 1% slower):
+- Finger segments (2026-12-23, E4-05; 48 real scans, seeded: every earlier value exactly as before, about 1% slower):
   - Vision's finger joints are no joints to bend a 3D hand at: they lie 4-5 mm nearer the palm than the finger creases
     (1 to 11) and up to 6 mm to one side. The creases on the palm side are clear, found in every palm-up scan, the same
     within 0.1-0.6 mm between frames; the segments use them (blue lines in the result picture). Between the owner's scans
@@ -173,9 +173,12 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
     the widths along the finger 0.2-0.6 for the most part.
   - From crease to joint: published averages, `JOINT_PAST_CREASE`; the end joint may be off by about 3 mm. Not checked
     on a real bent finger yet. The thumb has no segments yet (it lies on its side).
-  - **Long fingernails are measured as finger**: on the two scans of a hand with long nails (2026-12-22 10-30-28 and
-    11-04-38) the tip is found at the end of the nail, so finger lengths, the end segment and hand length are too long
-    by the nail. Not fixed; matters for the test with several people.
+- Long fingernails (2026-12-23) were measured as finger: hand length came out 3-4 mm too long, the index finger 5-6. With
+  the palm up `fleshEnd` now ends the finger where the skin's redness ends, when the outline goes 1 mm or more past it
+  (`NAIL_MIN`); the note on the result page then says so. On the 44 scans without long nails hand length and width are
+  exactly as before (one little finger -0.3 mm, one thumb +0.1). The two 3-round scans with long nails (2026-12-22
+  10-30-28, 11-04-38) differed by 1.2 mm in hand length and now by 0.2. No tape value for that hand yet. Nails painted
+  red or pink still count as finger; on a pale table the outline often leaves the nail out by itself.
 - Works: Vision tracking + live guidance; crease detection on palm-up scans; width-based circumference
   (`CIRC_K = 0.99`, fitted on the owner's tape values; within ~1.5 mm on 3 of 4 fingers, middle finger 4–5 mm low on every scan).
 - Wrist crease: search runs 40 mm back from the tracker's wrist point (it drifts 2–3 cm into the palm in dim light).

@@ -4,7 +4,8 @@
 
 It draws a palm-up hand whose finger widths and creases are known, with the tracked joints put 7 mm too near the palm
 and 4 mm to one side (what the tracker does on real scans), and measures it with measureFrame and fingerShape
-(web/measure.js). Then: no creases drawn, back of the hand, and typed-in values must give segments marked as estimated.
+(web/measure.js). The same hand with long nails (pale, sticking out past the flesh) must give the same lengths. Then:
+no creases drawn, back of the hand, and typed-in values must give segments marked as estimated.
 Needs no scan and no internet. Exit code 1 on a failure. tools/test_manual.py covers the typed-in form itself.
 """
 import os, sys
@@ -30,6 +31,10 @@ JS = '''([hand, opt]) => {
   both(c => { c.lineWidth = 20 * s; c.beginPath(); c.moveTo(X(22), Y(-20)); c.lineTo(X(72), Y(-72)); c.stroke(); }, 18);          // thumb
   [[1, 24, -22], [2, 40, -39], [3, 56, -55], [4, 70, -70]].forEach(p => put(...p)); put(0, 0, 0);
   for (const [n, [x, y, deg, L, w, end, mid]] of Object.entries(hand)) {
+    if (opt.nail) {                                             // drawn first, so the flesh lies over its root
+      const a = deg * Math.PI / 180, u = [Math.sin(a), -Math.cos(a)]; g.strokeStyle = 'rgb(222,214,190)'; g.lineWidth = opt.nailWidth * w * s; g.lineCap = 'butt';
+      g.beginPath(); g.moveTo(X(x + u[0] * (L - 6)), Y(y + u[1] * (L - 6))); g.lineTo(X(x + u[0] * (L + opt.nail)), Y(y + u[1] * (L + opt.nail))); g.stroke();
+    }
     const a = deg * Math.PI / 180, u = [Math.sin(a), -Math.cos(a)], r = [-u[1], u[0]], at = (t, o = 0) => [x + u[0] * (L - t) + r[0] * o, y + u[1] * (L - t) + r[1] * o];
     both(c => { c.lineWidth = w * s; c.beginPath(); c.moveTo(X(x), Y(y)); const q = at(w / 2); c.lineTo(X(q[0]), Y(q[1])); c.stroke(); }, 16);
     if (opt.creases) for (const t of [end, mid - 2.2, mid + 2.2]) {
@@ -45,7 +50,8 @@ JS = '''([hand, opt]) => {
   const frames = [0, 1, 2, 3].map(() => measureFrame(g.getImageData(0, 0, W, H).data, W, H, depth, null, K, lm, opt.up));
   if (frames[0].reject) return {reject: frames[0].reject};
   const sum = summarize(frames, opt.up);
-  return {shape: fingerShape(frames, sum), length: Object.fromEntries(Object.keys(hand).map(n => [n, sum[n + '_length'] && sum[n + '_length'].median])), past: JOINT_PAST_CREASE};
+  return {shape: fingerShape(frames, sum), length: Object.fromEntries(Object.keys(hand).map(n => [n, sum[n + '_length'] && sum[n + '_length'].median])), past: JOINT_PAST_CREASE,
+    hand: median(frames.map(r => r.m.hand_length)), nail: Object.fromEntries(Object.keys(hand).map(n => [n, median(frames.map(r => r.m._nail[n]))]))};
 }'''
 
 
@@ -79,6 +85,13 @@ def main():
             check(abs(sum(s['seg']) - r['length'][f]) < 0.01, f'{f}: segments add up to the finger length')
             inside = [x for d, x in s['widths'] if w * 0.6 < d < mid]
             check(len(inside) >= 4 and all(abs(x - w) < 0.5 for x in inside), f'{f}: {len(inside)} widths, {min(inside):.1f}-{max(inside):.1f} mm, drawn {w}')
+
+        for nail, width in ((5, 0.45), (2.5, 0.7)):
+            q = pg.evaluate(JS, [HAND, {'creases': True, 'up': True, 'nail': nail, 'nailWidth': width}])
+            off = {f: [q['length'][f] - r['length'][f], q['shape'][f]['seg'][2] - r['shape'][f]['seg'][2]] for f in HAND}
+            check(all(abs(x) < 0.4 for v in off.values() for x in v) and abs(q['hand'] - r['hand']) < 0.4,
+                  f'nails {nail} mm long: hand length {q["hand"] - r["hand"]:+.2f} mm, fingers ' + ', '.join(f'{v[0]:+.2f}' for v in off.values()))
+            check(all(abs(x - nail) < 0.5 for x in q['nail'].values()), 'nails found: ' + ', '.join(f'{x:.1f}' for x in q['nail'].values()) + ' mm')
 
         for name, opt in (('no creases', {'creases': False, 'up': True}), ('back of the hand', {'creases': False, 'up': False})):
             r = pg.evaluate(JS, [HAND, opt])
