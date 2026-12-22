@@ -166,7 +166,36 @@ async function scanFromFrames(man, file) {
   $('out').style.display = 'block';
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
   native({type: 'result', text: lastText, meta: $('meta').textContent});
+  await window.loadReal();
 }
+// The real sizes (tape or caliper) typed into the table's "วัดเอง" boxes. The app keeps them per person: real.json says
+// whose hand the scan shows and the sizes known so far ({name, real: {key: mm}}), and every change goes back to it
+// ('real'). A size that cannot be right (centimetres, a slip) is not sent. Anywhere else (tools/test_engine.py) there is
+// no app to keep them and the boxes only show the difference.
+let realFilling = false;
+const realBoxes = () => [...$('tb').querySelectorAll('tr[data-v]')].map((tr, i) => ({key: METRICS[i][0], label: METRICS[i][1], box: tr.querySelector('input')}));
+const realNote = t => { let p = $('realnote'); if (!p) { p = document.createElement('p'); p.id = 'realnote'; p.className = 'note'; $('tb').closest('table').before(p); } p.textContent = t; };
+window.loadReal = async () => {
+  if (!window.webkit || !window.webkit.messageHandlers) return;
+  let d;
+  try { d = await (await fetch('real.json')).json(); } catch (e) { return; }
+  window.__person = d.name || '';
+  realFilling = true;
+  for (const {key, box} of realBoxes()) { box.value = d.real && d.real[key] != null ? d.real[key] : ''; box.disabled = !window.__person; box.dispatchEvent(new Event('input', {bubbles: true})); }
+  realFilling = false;
+  realNote(window.__person ? `มือของ ${window.__person}: กรอกขนาดที่วัดจริงในช่อง "วัดเอง" ครั้งเดียว แอปเก็บไว้ใช้กับทุกสแกนของคนนี้` : 'ยังไม่ได้ใส่ชื่อเจ้าของมือ: แตะรูปคนมุมขวาบนก่อน แล้วค่อยกรอกขนาดที่วัดจริง');
+};
+$('tb').addEventListener('input', () => {
+  if (realFilling || !window.__person) return;
+  const values = {}, bad = [];
+  for (const {key, label, box} of realBoxes()) {
+    if (box.value.trim() === '') continue;
+    const x = Number(box.value), [lo, hi] = MANUAL_LIMITS[key] || [5, 150];
+    if (x >= lo && x <= hi) values[key] = x; else bad.push(`${label} ${box.value}`);
+  }
+  native({type: 'real', values});
+  realNote(bad.length ? `ยังไม่เก็บ ${bad.join(', ')}: ค่านี้เป็นไปไม่ได้ กรอกเป็นมิลลิเมตร (18.5 ซม. = 185)` : `เก็บค่าของ ${window.__person} แล้ว`);
+});
 const fail = err => { say('ผิดพลาด: ' + (err && err.message ? err.message : err), 0); window.__error = String(err && err.stack || err); native({type: 'error', text: String(err && err.message || err)}); };
 // (other names than the window's: in a plain page a function declared here is itself window.runScan)
 window.runScan = base => scanFromFolder(base).catch(fail);
