@@ -41,6 +41,11 @@ struct HomeView: View {
 
                 Section("ทดลอง") {
                     NavigationLink {
+                        FingerSideView()
+                    } label: {
+                        Label("ความหนานิ้วจากด้านข้าง", systemImage: "hand.point.up.left")
+                    }
+                    NavigationLink {
                         FrontDepthView()
                     } label: {
                         Label("ความหนานิ้วด้วยกล้องหน้า", systemImage: "faceid")
