@@ -149,7 +149,10 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         message = "กำลังบันทึก…"
         w.finish(palmUp: palmUp, skipped: skipped) { [weak self] url in
             guard let self = self else { return }
-            if let url = url { self.finishedURL = url } else { self.message = "ยังไม่มีเฟรมที่ใช้ได้ ลองสแกนใหม่" }
+            if let url = url {
+                People.setName(UserDefaults.standard.string(forKey: "person") ?? "", of: url)   // typed in on the home screen
+                self.finishedURL = url
+            } else { self.message = "ยังไม่มีเฟรมที่ใช้ได้ ลองสแกนใหม่" }
             self.writer = nil
         }
     }
