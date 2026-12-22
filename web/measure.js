@@ -617,7 +617,9 @@ function fingerShape(results, sum) {
       const v = along.map(a => a.creases && a.creases[i]).filter(Boolean).map(c => c.d);
       return v.length >= need ? median(v) - JOINT_PAST_CREASE[i] : null;
     });
-    const seen = L && end != null && mid != null;
+    // Fingers held together can hide a crease, and the dark gap beside them is then taken for one: a middle segment more
+    // than a third off its usual share of the finger is not believed (0.87-1.28 of it on 240 fingers of real scans).
+    const odd = (mid - end) / length / segs[1], seen = L && end != null && mid != null && odd > 0.65 && odd < 1.35;
     const at = {};
     for (const a of along) for (const [d, w] of a.widths) (at[d] = at[d] || []).push(w);
     out[f] = {length, seg: seen ? [length - mid, mid - end, end] : segs.map(x => x * length),
