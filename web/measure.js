@@ -367,6 +367,7 @@ for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
   METRICS.push([f + '_width', 'ความกว้าง ท่อนโคน', 'เวอร์เนียกลางท่อนโคนนิ้ว ซ้าย–ขวา']);
   if (f !== 'thumb') METRICS.push([f + '_width2', 'ความกว้าง ท่อนกลาง', 'เวอร์เนียกลางท่อนกลางนิ้ว']);
   METRICS.push([f + '_thickness', 'ความหนา ท่อนโคน', 'ประมาณจากความกว้าง (ปรับเทียบจากมือจริง 1 คน)']);
+  if (f !== 'thumb') METRICS.push([f + '_thickness2', 'ความหนา ท่อนกลาง', 'วัดจากภาพด้านข้าง']);   // only from a side recording (web/side.js)
   METRICS.push([f + '_circ', 'เส้นรอบ ท่อนโคน', 'พันสายวัดรอบโคนนิ้ว (ประมาณจากความกว้าง ปรับเทียบจากมือจริง 1 คน)']);
 }
 GROUPS.push(['ฝ่ามือ', METRICS.length]);
@@ -416,7 +417,7 @@ function summarize(results, up) {
   // and frames tilted 10° or more a hand width about 1.2 mm wider than the straight frames of the same scan.
   const straight = results.filter(r => r.tilt < 10), lwFrames = straight.length >= 5 ? straight : results;
   for (const [k] of METRICS) {
-    if (/^(index|middle|ring|little|thumb)_(thickness|circ)$/.test(k)) continue;
+    if (/^(index|middle|ring|little|thumb)_(thickness2?|circ)$/.test(k)) continue;
     const v = (k === 'hand_length' || k === 'hand_width' ? lwFrames : results).map(r => r.m[k]).filter(x => x != null && isFinite(x));
     if (!v.length) { out[k] = null; continue; }
     const md = median(v), mad = median(v.map(x => Math.abs(x - md))) + 1e-6;
@@ -539,8 +540,10 @@ function renderTable(sum) {
     while (g < GROUPS.length && GROUPS[g][1] === i) { html += `<tr class="grp"><td colspan="6">${esc(GROUPS[g][0])}</td></tr>`; g++; }
     const s = sum[k];
     if (!s && k === 'hand_length' && sum._hl_vision) how = sum._down ? 'คว่ำมือแล้วไม่เห็นรอยพับข้อมือ จึงไม่แสดงค่า: สแกนแบบหงายมือ' : 'หารอยพับข้อมือไม่เจอ จึงยังไม่แสดงค่า: สแกนใหม่ในที่สว่าง ให้เห็นข้อมือชัด';
+    if (s && s.how) how = s.how;
     if (!s && /_(thickness|circ)$/.test(k) && k !== 'palm_thickness') how =k.startsWith('thumb') ? 'ยังวัดนิ้วโป้งไม่ได้ เพราะนิ้วโป้งวางตะแคง' : 'วัดความกว้างนิ้วนี้ไม่ได้ เลยประมาณไม่ได้';
-    html += `<tr data-v="${s ? s.median.toFixed(2) : ''}"><td class="lab"><b>${esc(label)}</b><div class="how">${esc(how)}</div></td>` +
+    // the row stays in the table when hidden: whoever fills the boxes counts the rows
+    html += `<tr data-v="${s ? s.median.toFixed(2) : ''}"${!s && k.endsWith('_thickness2') ? ' hidden' : ''}><td class="lab"><b>${esc(label)}</b><div class="how">${esc(how)}</div></td>` +
       `<td class="v">${s ? s.median.toFixed(1) : '—'}</td><td class="v rng">${s ? s.p25.toFixed(1) + '–' + s.p75.toFixed(1) : ''}</td><td class="v n">${s ? s.n : 0}</td>` +
       `<td><input type="number" inputmode="decimal" step="0.1" placeholder="มม." aria-label="${esc(label)} ที่วัดเอง"></td><td class="v diff"></td></tr>`;
   });

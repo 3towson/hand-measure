@@ -10,6 +10,7 @@ Run it after every change to a file in web/ or mat/. It puts together, without c
   mat/hm-mat-a4.json  the printed mat's layout, as the constant MAT
   web/mat.js          finds the mat in a frame: table plane and camera position
   web/card.js         finds a card pressed on the palm: plane and scale without LiDAR
+  web/side.js         finger thickness from a side recording
   web/engine_main.js  reads a scan saved by the app and posts the result to Swift
 The app loads this single file from its bundle (ResultView.swift), so the files are copied in, not linked.
 It also copies index.html's result section into webcam.html, so the two pages show results the same way.
@@ -44,7 +45,7 @@ css, out_html = read('web', 'style.css'), result_section(read('index.html'))
 js, main = read('web', 'measure.js'), read('web', 'engine_main.js')
 aruco = read('web', 'vendor', 'js-aruco2', 'cv.js').rstrip() + '\n' + read('web', 'vendor', 'js-aruco2', 'aruco.js').rstrip()
 mat = 'const MAT = ' + json.dumps(json.loads(read('mat', 'hm-mat-a4.json')), separators=(',', ':')) + ';\n' + read('web', 'mat.js')
-mat = mat.rstrip() + '\n\n' + read('web', 'card.js')
+mat = mat.rstrip() + '\n\n' + read('web', 'card.js').rstrip() + '\n\n' + read('web', 'side.js')
 page = f'''<!DOCTYPE html>
 <html lang="th">
 <head>

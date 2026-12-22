@@ -43,6 +43,7 @@ async function scanFromFolder(base) {
 // view) the focal length is taken from the cards when enough of them are seen at an angle.
 async function scanFromFrames(man, file) {
   $('out').style.display = 'none';
+  if (man.kind === 'side') return sideFromFrames(man, file);          // finger thickness from the side (web/side.js)
   const up = man.palmUp !== false, W = man.image.w, H = man.image.h, dw = man.depth ? man.depth.w : 0, dh = man.depth ? man.depth.h : 0;
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d', {willReadFrequently: true});
@@ -144,6 +145,8 @@ async function scanFromFrames(man, file) {
   if (roundNos.some(n => inRound(n) >= 6)) roundNos = roundNos.filter(n => inRound(n) >= 6);
   const perRound = roundNos.length > 1 ? roundNos.map(n => ({round: n, sum: summarize(results.filter(r => roundOf(r.k) === n), up)})) : null;
   const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(results.filter(r => roundNos.includes(roundOf(r.k))), up);
+  // the same person's side recording, kept by the app: measured finger thickness instead of the estimate
+  if (window.webkit && window.webkit.messageHandlers) applySide(sum, await fetch('thickness.json').then(r => r.json()).catch(() => null));
   renderTable(sum);
   drawBest(results[0], W, H);
   const dist = median(results.map(r => r.dist)), mm = s => s ? s.median.toFixed(1) : '—', byCard = results.some(r => r.card);
