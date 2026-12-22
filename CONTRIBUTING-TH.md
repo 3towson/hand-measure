@@ -100,6 +100,7 @@ AI ช่วยหาข้อมูล เขียนสคริปต์ Ble
 ## Backlog และ sprint
 
 - Product Backlog อยู่ใน `planning/` (ไฟล์ `Product Backlog.xlsx` สำหรับ PM / Scrum Master)
+- ดูและอัปเดตสถานะงานที่บอร์ดของทีม: https://github.com/users/3towson/projects/2 (เห็นเฉพาะคนที่มอสเชิญ)
 - หยิบงานตาม sprint ปัจจุบัน ใช้รหัสงาน (เช่น E3-01) ในชื่อ branch และหัวข้อ PR
 - งานเสร็จเมื่อผ่าน Definition of Done ในชีต DoD (เช่น ผ่านเกณฑ์รับงาน ไม่มีข้อมูลส่วนตัวใน repo)
 
