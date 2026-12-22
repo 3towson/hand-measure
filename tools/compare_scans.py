@@ -116,6 +116,7 @@ def main():
         if lost:
             print(f'{k}: the new engine finds none any more in {", ".join(lost)}')
         if not both:
+            print(f'{k}: no scan has a value in both versions, nothing to compare')
             continue
         d = [x[1] - x[0] for _, x in both]
         print(f'{k}: {len(both)} scans, new - old: mean {sum(d) / len(d):+.2f} mm, largest {max(d, key=abs):+.2f}')

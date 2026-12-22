@@ -6,9 +6,11 @@
 
 Needs no scan. Each hand has its own size, thickness, skin, table, finger spread and curl of the fingers; both versions
 see exactly the same pictures. It prints measured minus true (mm) and fails (exit code 1) when the new version's mean
-error of hand length or hand width is more than WORSE larger than the old one's.
-The truth of hand length is the hand with its fingers stretched; "as it lies" is the same hand seen from above with its
-fingers curled. Width is compared before the correction for spread, which the simulated hand does not have.
+error of hand length or hand width is more than WORSE larger than the old one's, or when it finds no value.
+Hand length has two truths: "stretched", the size of the hand itself with its fingers straight, and "as it lies", from
+above with the fingers curled, which is what measureFrame measures (along the table). They differ by the curl, so only
+a length that got worse against both fails; worse against one is pointed out. Width is compared before the correction
+for spread, which the simulated hand does not have.
 **Passing is not enough.** The simulated LiDAR is a guess (blur, slow waves, noise). On 2026-12-22 a change that cut the
 simulated length error to a third made it larger on 20 of 26 real scans, because real LiDAR cannot see single fingers:
 always run tools/compare_scans.py as well. Needs playwright and git, as tools/test_engine.py does.
@@ -20,12 +22,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_engine import ROOT, SEEDED, serve  # noqa: E402
 
 WORSE = 0.2                                 # mm
+LENGTHS = ('hand_length stretched', 'hand_length as it lies')
 ONE_FRAME = '''n => { const s = window.__sim ||= {}; if (!s.p) { s.p = SIM.cases(1, {}, n)[0]; s.h = SIM.build(s.p); s.R = SIM.rng(s.p.seed); s.rs = []; s.bad = []; }
   const f = SIM.render(s.h, SIM.camera(s.R), s.R), r = measureFrame(f.img, f.W, f.H, f.depth, null, f.K, f.lm, true);
   if (r.reject) s.bad.push(r.reject); else { r.mask = r.height = null; s.rs.push(r); } }'''
 RESULT = '''() => { const c = window.__sim, s = c.rs.length ? summarize(c.rs, true) : {}, T = c.h.truth, e = {};
   const put = (k, v, t) => { e[k] = v == null || !isFinite(v) ? null : v - t; }, md = k => s[k] && s[k].median;
-  put('hand_length', md('hand_length'), T.hand_length_flat); put('hand_length as it lies', md('hand_length'), T.hand_length);
+  put('hand_length stretched', md('hand_length'), T.hand_length_flat); put('hand_length as it lies', md('hand_length'), T.hand_length);
   put('hand_width', median(c.rs.map(r => r.m._hw_raw).filter(x => x != null)), T.hand_width);
   for (const f of ['index', 'middle', 'ring', 'little']) for (const q of ['_length', '_width', '_width2']) put(f + q, md(f + q), T[f + q]);
   return {e, curl: c.p.curl, bad: c.bad}; }'''
@@ -54,6 +57,21 @@ def run(jobs):
     return out
 
 
+def verdict(errors):
+    """errors: {quantity: {'old': [mm, ...], 'new': [mm, ...]}}, the hands without a value left out -> (failed, {quantity: remark})."""
+    size = lambda v: sum(map(abs, v)) / len(v)
+    lost = {k for k, e in errors.items() if not e['new'] or len(e['new']) < len(e['old'])}
+    worse = {k for k, e in errors.items() if e['old'] and e['new'] and size(e['new']) > size(e['old']) + WORSE}
+    failed, notes = False, {}
+    for k in (*LENGTHS, 'hand_width'):
+        if k in lost:
+            failed, notes[k] = True, 'no value' if not errors[k]['new'] else 'fewer hands measured'
+        elif k in worse:
+            alone = k in LENGTHS and not all(q in worse for q in LENGTHS)
+            failed, notes[k] = failed or not alone, 'worse, but not against the other length' if alone else 'worse'
+    return failed, notes
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('hands', nargs='?', type=int, default=6)
@@ -61,6 +79,8 @@ def main():
     ap.add_argument('--old', default='main', help='the git version to compare with (default: main)')
     ap.add_argument('--jobs', type=int, default=min(6, max(1, (os.cpu_count() or 2) // 2)), help='browsers at once')
     a = ap.parse_args()
+    if min(a.hands, a.frames, a.jobs) < 1:
+        ap.error('hands, frames and --jobs must be at least 1')
     old = subprocess.run(['git', 'show', f'{a.old}:web/measure.js'], cwd=ROOT, capture_output=True)
     if old.returncode:
         raise SystemExit(f'git has no web/measure.js at {a.old}: {old.stderr.decode("utf-8", "replace").strip()}')
@@ -74,20 +94,15 @@ def main():
     f = lambda x: '   —  ' if x is None else f'{x:+6.2f}'
     for n in range(a.hands):
         o, w = res[n, 'old'], res[n, 'new']
-        print(f'hand {n}: fingertips {w["curl"]:4.1f} mm up | length {f(o["e"]["hand_length"])} -> {f(w["e"]["hand_length"])} | width {f(o["e"]["hand_width"])} -> {f(w["e"]["hand_width"])}'
+        print(f'hand {n}: fingertips {w["curl"]:4.1f} mm up | length {f(o["e"][LENGTHS[0]])} -> {f(w["e"][LENGTHS[0]])} | width {f(o["e"]["hand_width"])} -> {f(w["e"]["hand_width"])}'
               + (f' | rejected {w["bad"]}' if w['bad'] else ''))
     print(f'\nmeasured minus true, mm      {a.old} (mean, mean size, largest)      now')
-    failed = False
-    for key in res[0, 'new']['e']:
-        size, text = {}, {}
-        for v in ('old', 'new'):
-            e = [res[n, v]['e'][key] for n in range(a.hands) if res[n, v]['e'][key] is not None]
-            size[v] = (sum(map(abs, e)) / len(e), len(e)) if e else (float('inf'), 0)
-            text[v] = f'{sum(e) / len(e):+7.2f} {size[v][0]:6.2f} {max(map(abs, e)):6.2f}' if e else '        no value    '
-        bad = key in ('hand_length', 'hand_width') and (size['new'][0] > size['old'][0] + WORSE or size['new'][1] < size['old'][1])
-        failed |= bad
-        print(f'  {key:24s} {text["old"]}      {text["new"]}' + ('   <-- worse' if bad else ''))
-    print('FAILED: worse than before' if failed else 'ok: not worse than before. Now run tools/compare_scans.py on the real scans')
+    errors = {key: {v: [res[n, v]['e'][key] for n in range(a.hands) if res[n, v]['e'][key] is not None] for v in ('old', 'new')} for key in res[0, 'new']['e']}
+    failed, notes = verdict(errors)
+    text = lambda e: f'{sum(e) / len(e):+7.2f} {sum(map(abs, e)) / len(e):6.2f} {max(map(abs, e)):6.2f}' if e else '        no value    '
+    for key, e in errors.items():
+        print(f'  {key:24s} {text(e["old"])}      {text(e["new"])}' + (f'   <-- {notes[key]}' if key in notes else ''))
+    print('FAILED' if failed else 'ok: not worse than before. Now run tools/compare_scans.py on the real scans')
     return failed
 
 
