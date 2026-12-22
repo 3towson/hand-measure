@@ -32,6 +32,7 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `tools/test_webcam.py` | webcam.html end to end in headless Chrome with a fake camera playing such frames (`scans/_fake_webcam.y4m`); needs the internet (MediaPipe CDN). |
 | `tools/test_manual.py` | Checks `manualHand` (good and bad values, same result twice) and the web page's form, headless, offline. |
 | `tools/make_sim_scan.py` | Simulated app scan of the mat (flat hand, 15 frames from the 5 guidance directions, true camera positions in `truth.json`) in `scans/sim-mat/`, to check the mat code. Needs numpy and pillow. |
+| `tools/make_degraded.py` | Copies of real scans with another table (white, grey, wood, cloth, near skin colour, glare), shadows, side light or dim light, in `scans/_bad/<condition>/<scan>/`; the hand's pixels and the depth stay, so the untouched copy's value is the right answer. Make them once with the old engine on disk, then run both versions on the same copies. Needs numpy, pillow, playwright. |
 | `tools/shift_wrist.py` | Copies a scan with the wrist landmark moved toward the knuckles (what dim light does) to check the crease search. |
 | `tools/stray_to_app.py`, `tools/scan_diag.py` | Convert a Stray Scanner folder to the app format (needs mediapipe 0.10.21, Python ≤ 3.12, ffmpeg); per-frame plane/height diagnosis. |
 | `mat/`, `tools/make_mat.py` | Printable A4 measuring mat for scans without LiDAR: 20 ArUco markers (ARUCO_MIP_36h12, 22 mm) around the border; a pale palm patch in the middle that the palm must hide (nothing printed may lie next to the fingers: their edges are measured) and wrist ticks at the sides; `mat/hm-mat-a4.json` holds each marker's corners and the guides in mm (x right, y down the page toward the wrist). Current layout: v2. Read with js-aruco2 using `maxHammingDistance` ≈ 5. Never change a printed layout without bumping its version. Plan: `docs/PLAN-TH.md`, task 1B. |
@@ -106,6 +107,23 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
+- Light, table colour and table texture (2026-12-22, `tools/make_degraded.py`; differences in mm, no reference value for width):
+  - What went wrong before: `measureFrame` knew one skin and one table colour, so a shadow on a light table, wood, cloth
+    or a table near skin colour was taken for hand (width 6 mm too large on a white table with a shadow), and the wrist
+    crease was looked for one frame at a time, so dim light gave no hand length.
+  - Now: up to 3 skin and 4 table colours (`colourGroups`), a table colour in shadow is still table (`colourFit`), stray
+    table samples under the tracked points are thrown out by the side of the bone they lie on, LiDAR height over 12 mm
+    counts more, edges weigh lightness, a and b by how steady they are, and when the frames' vote finds no crease it is
+    looked for in their averaged profile (`averagedCrease`), which answers only when the line is clear.
+  - Checked once on 8 scans kept aside until the end, 15 painted conditions each, against the same scan untouched: mean
+    size of the error 1.55 -> 0.15 on hand width (largest 12.0 -> 1.0) and 0.38 -> 0.16 on hand length (7.2 -> 1.3); no
+    hand length in 18 -> 2 of 120. Untouched scans: length against tape 0.85 -> 0.84 (35 scans), none moved over 0.3;
+    width moved over 0.3 in 2 of 39, both on a white table with real shadows (1.4 and 0.4 narrower, the shadow left out).
+    Calculation time on the notebook 8.9 -> 11.6 s for 36 frames; not timed on the iPhone.
+  - Still weak: a table of nearly the hand's own colour (up to 2-3 mm on width). Not covered: how LiDAR reads other tables
+    (glass, glossy), other people's skin, real scans on such tables. The app still saves no frame under palm brightness
+    150 (`ScanModel.minBrightness`), so the dim-light part only helps once that limit is lowered in the app.
+  - Tried and dropped: filling holes in the mask, the median of 5 rays per edge, one table plane per round.
 - Findings 2026-12-17 from 13 scans pulled off the iPhone (no absolute values here: public repo):
   - Light decides the wrist crease: palm brightness (camera luminance, 0-255) 138 → crease in 4 of 23 frames and no
     hand length; 154 and up → most frames. The app now warns below 150, turns the torch on at start, skips dark frames.
