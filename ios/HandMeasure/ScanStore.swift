@@ -9,8 +9,10 @@ enum ScanStore {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return docs.appendingPathComponent("Scans", isDirectory: true)
     }
+    /// Recordings of the finger-thickness experiment (FingerSideView), kept apart from the scans.
+    static var sideRoot: URL { root.deletingLastPathComponent().appendingPathComponent("SideScans", isDirectory: true) }
 
-    static func list() -> [URL] {
+    static func list(in root: URL = ScanStore.root) -> [URL] {
         let fm = FileManager.default
         guard let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey], options: [.skipsHiddenFiles]) else { return [] }
         return items
@@ -78,17 +80,17 @@ final class ScanWriter {
     private(set) var inFlight = 0                       // only touched on the main thread
     private var count = 0
 
-    init() throws {
+    init(root: URL = ScanStore.root) throws {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "en_US_POSIX")
         fmt.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        dir = ScanStore.root.appendingPathComponent(fmt.string(from: Date()), isDirectory: true)
+        dir = root.appendingPathComponent(fmt.string(from: Date()), isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 
-    /// Call on the main thread. Returns false when the frame has no depth.
+    /// Call on the main thread. Returns false when the frame has no depth. extra: more fields for the frame's entry.
     @discardableResult
-    func add(frame: ARFrame, hand: [CGPoint], round: Int) -> Bool {
+    func add(frame: ARFrame, hand: [CGPoint], round: Int, extra: [String: Any] = [:]) -> Bool {
         guard let sd = frame.sceneDepth else { return false }
         let image = frame.capturedImage
         let (depthData, dw, dh) = copyPixels(sd.depthMap, bytesPerPixel: 4)
@@ -118,6 +120,7 @@ final class ScanWriter {
                     try? c.write(to: self.dir.appendingPathComponent("c\(name).bin"))
                     entry["conf"] = "c\(name).bin"
                 }
+                entry.merge(extra) { _, new in new }
                 self.entries.append(entry)
                 self.imageW = w; self.imageH = h; self.depthW = dw; self.depthH = dh
             }
@@ -126,10 +129,10 @@ final class ScanWriter {
         return true
     }
 
-    func finish(palmUp: Bool, skipped: [String: Int], completion: @escaping (URL?) -> Void) {
+    func finish(palmUp: Bool, skipped: [String: Int], extra: [String: Any] = [:], completion: @escaping (URL?) -> Void) {
         queue.async { [weak self] in
             guard let self = self else { return }
-            let manifest: [String: Any] = [
+            var manifest: [String: Any] = [
                 "version": 1,
                 "palmUp": palmUp,
                 "device": "iPhone",
@@ -138,6 +141,7 @@ final class ScanWriter {
                 "frames": self.entries,
                 "skipped": skipped,
             ]
+            manifest.merge(extra) { _, new in new }
             var ok = false
             if !self.entries.isEmpty, let data = try? JSONSerialization.data(withJSONObject: manifest, options: []) {
                 ok = (try? data.write(to: self.dir.appendingPathComponent("manifest.json"))) != nil
