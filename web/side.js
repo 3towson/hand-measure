@@ -186,7 +186,7 @@ function judgeSidePose(pose, frames, flatWidth) {
   if (SIDE_VIEWS[pose].thickness === pose && flatWidth) {
     const r = [1, 2, 3, 4, 5].filter(k => g.w[k] != null && flatWidth[k] != null).map(k => g.w[k] / flatWidth[k]);
     if (r.length) g.ratio = median(r);
-    if (g.ratio > SIDE_NAIL) return bad(`น่าจะเห็นเล็บ${name}เต็ม ๆ ไม่ใช่ด้านข้าง · ตั้งมือบนสันมือ หมุนจนเล็บหันไปทางขวา`);
+    if (g.ratio > SIDE_NAIL) return bad(`${name}: เห็นเล็บเต็ม ไม่ใช่ด้านข้าง · ตั้งมือบนสันมือ หมุนจนเล็บหันไปทางขวา`);
   }
   return {ok: true, got};
 }
@@ -199,7 +199,7 @@ function sideAt(profile, s, past) {
   return profile[i] == null || profile[i + 1] == null ? null : profile[i] + (profile[i + 1] - profile[i]) * (x - i);
 }
 // A whole recording. frames: [{pose, set, take, views | error}]. The result is what the 3D hand reads:
-//   {v: 1, at: SIDE_AT, poses: [{pose, set, ok, why, mm}],
+//   {v: 1, at: SIDE_AT, measured: [fingers with a thickness], poses: [{pose, set, take, ok, why, mm}],
 //    fingers: {index: {width: [mm at each `at`, or null], thickness: [...], ratio, base: {at, width, thickness, est}, mid: {...}, sets, spread}}}
 // base and mid are the spots of index_width and index_width2 in a scan. ratio: thickness over width at the last 3 spots
 // where both were seen. est: the side view does not reach that spot (curled neighbours hide it), so the thickness there
@@ -235,7 +235,7 @@ function summarizeSide(frames) {
   }
   const poses = all.sort((a, b) => a.set - b.set || order(a) - order(b)).map(g => ({pose: g.pose, set: g.set, take: g.take, ok: g.ok, why: g.why || '',
     mm: g.ok && g.pose !== 'flat' ? g.got[g.pose].w[4] : null, ratio: g.got[g.pose] ? g.got[g.pose].ratio ?? null : null, near: g.got[g.pose] ? g.got[g.pose].near : null}));
-  return {v: 1, at: SIDE_AT, poses, fingers};
+  return {v: 1, at: SIDE_AT, poses, fingers, measured: Object.keys(fingers).filter(f => fingers[f].thickness)};
 }
 // Puts the thickness measured from the side into a scan's summary, in place of the one estimated from the width, with the
 // circumference of the ellipse the two make. side: summarizeSide's result for the same hand, or null (nothing changes).
@@ -282,14 +282,16 @@ async function sideFromFrames(man, file) {
     for (const tr of $('tb').querySelectorAll('tr[data-v=""]')) tr.hidden = true;
     for (const tr of $('tb').querySelectorAll('tr.grp')) { let n = tr.nextElementSibling; while (n && n.hidden) n = n.nextElementSibling; tr.hidden = !n || n.classList.contains('grp'); }
     await drawSide(man, side, canvas, grab);
-    const bad = side.poses.filter(p => !p.ok);
-    $('meta').textContent = `ใช้ได้ ${side.poses.length - bad.length} จาก ${side.poses.length} ท่า` + bad.map(p => ` · รอบ ${p.set} ${p.pose === 'flat' ? 'มือแบน' : TH[p.pose]}: ${p.why.split(' · ')[0]}`).join('');
+    const bad = side.poses.filter(p => !p.ok), why = [...new Set(bad.map(p => p.why.split(' · ')[0]))];
+    $('meta').textContent = `ใช้ได้ ${side.poses.length - bad.length} จาก ${side.poses.length} ท่า` +
+      why.map(w => ` · ${w} (รอบ ${bad.filter(p => p.why.startsWith(w)).map(p => p.set).join(', ')})`).join('');
     lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
     window.__result = {source: 'side', summary: sum, side};
     $('out').style.display = 'block';
     say('เสร็จแล้ว', 1);
   }
   native({type: 'side', text: JSON.stringify(side)});
+  if (man.done !== false) await window.loadReal();
 }
 // The poses side by side, fingertips up, with the lines measured; a refused pose has a red frame.
 async function drawSide(man, side, canvas, grab) {

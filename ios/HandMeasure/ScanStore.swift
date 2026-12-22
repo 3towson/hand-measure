@@ -20,6 +20,21 @@ enum ScanStore {
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
+    /// The finger thickness kept for a person: side.json (written by the engine page) of the side recording with the most
+    /// fingers measured, the newest of them when several have as many.
+    static func side(of person: String) -> Data? {
+        guard !person.isEmpty else { return nil }
+        var best: Data?
+        var most = 0
+        for dir in list(in: sideRoot) where People.name(of: dir) == person {
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent("side.json")),
+                  let side = try? JSONDecoder().decode(SideResult.self, from: data), side.measured.count > most else { continue }
+            best = data
+            most = side.measured.count
+        }
+        return best
+    }
+
     /// The values of the saved result, one per line ("hand_length\tความยาวมือ\t182.1"); those not measured are left out.
     static func values(of dir: URL) -> [(key: String, mm: Double)] {
         guard let text = try? String(contentsOf: dir.appendingPathComponent("result.txt"), encoding: .utf8) else { return [] }
@@ -53,6 +68,20 @@ enum ScanStore {
         }
         return result
     }
+}
+
+/// What the engine page says about a side recording (summarizeSide in web/side.js), as far as Swift needs it.
+struct SideResult: Decodable {
+    struct Pose: Decodable {
+        let pose: String
+        let set: Int
+        let take: Int
+        let ok: Bool
+        let why: String
+        let mm: Double?        // the finger's size 15 mm from its tip
+    }
+    let poses: [Pose]
+    let measured: [String]     // fingers with a thickness
 }
 
 /// Copies the rows of a single-plane pixel buffer (depth Float32 or confidence UInt8) into tightly packed Data.
@@ -129,6 +158,7 @@ final class ScanWriter {
         return true
     }
 
+    /// Writes manifest.json with the frames saved so far. Can be called again as more frames come.
     func finish(palmUp: Bool, skipped: [String: Int], extra: [String: Any] = [:], completion: @escaping (URL?) -> Void) {
         queue.async { [weak self] in
             guard let self = self else { return }

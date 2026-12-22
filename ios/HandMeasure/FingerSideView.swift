@@ -6,50 +6,61 @@ import AVFoundation
 
 /// EXPERIMENT: finger thickness from a side view of each finger (rear camera, LiDAR for the distance). Seen from above
 /// with the hand on its little-finger edge, a straight finger shows its thickness as its outline, the way the flat
-/// palm-up scan shows its width. A simulation (2026-12-22) gave 3 mm of scatter from views tilted 25° and under 0.5 mm
-/// from a real side view, and tilted frames of the old scans gave no usable thickness at all.
-/// This screen only names the poses and records frames (JPEG, LiDAR depth, camera, hand points where Vision finds them)
-/// to Documents/SideScans/<date>/ for checking on a computer. Every pose is taken in two sets, to see whether the
-/// values repeat. Nothing is measured on the phone yet.
+/// palm-up scan shows its width. The first recording (2026-12-22) was taken with the back of the hand up in every finger
+/// pose, which nobody noticed until it was on a computer. So the engine page (web/side.js) measures each pose right after
+/// it is taken, and a pose that shows the nail instead of the side is refused at once.
+/// Frames (JPEG, LiDAR depth, camera, hand points where Vision finds them) go to Documents/SideScans/<date>/ with
+/// person.txt, as for a scan, and side.json, the result. Two sets of every pose, to see whether the values repeat.
 struct SidePose {
-    let key: String        // for manifest.json
+    let key: String        // for manifest.json; the engine knows the poses by these names
     let title: String
+    let picture: String    // Poses/pose-<picture>.png, drawn by tools/make_pose_art.py
     let hint: String
     let spoken: String
 }
 
 final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
     static let poses = [
-        SidePose(key: "flat", title: "หงายมือแบน",
+        SidePose(key: "flat", title: "หงายมือแบน", picture: "flat",
                  hint: "หงายมือขวาบนโต๊ะ นิ้วเหยียดตรง ห่างกันนิดเดียว ให้ทั้งมืออยู่ในกรอบ", spoken: "หงายมือแบนบนโต๊ะ"),
-        SidePose(key: "index", title: "นิ้วชี้",
-                 hint: "ตั้งมือบนสันมือ นิ้วก้อยติดโต๊ะ เหยียดนิ้วชี้นิ้วเดียว นิ้วอื่นงอเก็บ นิ้วโป้งหลบไปทางฝ่ามือ", spoken: "ตั้งมือบนสันมือ เหยียดนิ้วชี้"),
-        SidePose(key: "middle", title: "นิ้วกลาง",
-                 hint: "มือตั้งบนสันมือเหมือนเดิม เหยียดนิ้วกลางนิ้วเดียว นิ้วอื่นงอเก็บ", spoken: "เหยียดนิ้วกลาง"),
-        SidePose(key: "ring", title: "นิ้วนาง",
-                 hint: "มือตั้งบนสันมือเหมือนเดิม เหยียดนิ้วนาง ถ้าเหยียดนิ้วเดียวไม่ได้ ให้เหยียดคู่กับนิ้วก้อย", spoken: "เหยียดนิ้วนาง"),
-        SidePose(key: "little", title: "นิ้วก้อย",
-                 hint: "มือตั้งบนสันมือเหมือนเดิม เหยียดนิ้วก้อยนิ้วเดียว นิ้วอื่นงอเก็บ", spoken: "เหยียดนิ้วก้อย"),
-        SidePose(key: "thumb", title: "นิ้วโป้ง",
-                 hint: "กำมือ ตั้งบนสันมือ เหยียดนิ้วโป้งไปข้างหน้าให้ขนานโต๊ะ ไม่ชี้ขึ้นหากล้อง", spoken: "กำมือ เหยียดนิ้วโป้งไปข้างหน้า"),
+        SidePose(key: "index", title: "นิ้วชี้", picture: "side",
+                 hint: "ตั้งมือบนสันมือเหมือนจะจับมือทักทาย นิ้วก้อยอยู่ล่าง เหยียดนิ้วชี้นิ้วเดียว นิ้วอื่นงอเก็บ เล็บหันไปทางขวา", spoken: "ตั้งมือบนสันมือ เหยียดนิ้วชี้ ให้เล็บหันไปทางขวา"),
+        SidePose(key: "middle", title: "นิ้วกลาง", picture: "side",
+                 hint: "มือตั้งเหมือนเดิม เหยียดนิ้วกลางนิ้วเดียว นิ้วอื่นงอเก็บ เล็บหันไปทางขวา", spoken: "เหยียดนิ้วกลาง"),
+        SidePose(key: "ring", title: "นิ้วนาง", picture: "side",
+                 hint: "มือตั้งเหมือนเดิม เหยียดนิ้วนาง เล็บหันไปทางขวา ถ้าเหยียดนิ้วเดียวไม่ได้ ให้เหยียดคู่กับนิ้วก้อย", spoken: "เหยียดนิ้วนาง"),
+        SidePose(key: "little", title: "นิ้วก้อย", picture: "side",
+                 hint: "มือตั้งเหมือนเดิม เหยียดนิ้วก้อยนิ้วเดียว วางแนบโต๊ะ นิ้วอื่นงอเก็บ เล็บหันไปทางขวา", spoken: "เหยียดนิ้วก้อย"),
+        SidePose(key: "thumb", title: "นิ้วโป้ง", picture: "thumb",
+                 hint: "กำมือ ตั้งบนสันมือ เหยียดนิ้วโป้งไปข้างหน้าให้ขนานโต๊ะ ท่านี้ต้องเห็นเล็บเต็ม", spoken: "กำมือ เหยียดนิ้วโป้งไปข้างหน้า"),
     ]
     static let sets = 2
     static let perPose = 6                          // frames of one pose
     static let steps = poses.count * sets
     static let accepted = 0.20...0.50               // distance to what is in the middle of the picture (metres)
     static let ideal = 0.25...0.38
+    static let checkTime = 10.0                     // seconds to wait for the engine; without an answer the recording goes on
+
+    enum Phase: Equatable {
+        case ready                                  // waiting for the button
+        case capturing                              // saving the frames of this pose
+        case checking                               // the engine page is measuring them
+        case refused                                // no use; status says why: take it again or skip it
+        case saving
+        case done
+    }
 
     let session = ARSession()
     var viewportSize: CGSize = .zero
 
     @Published var step = 0                         // which pose, counted through both sets
     @Published var shots = 0                        // frames saved of this pose
-    @Published var capturing = false
+    @Published private(set) var phase = Phase.ready
     @Published var status = ""
     @Published var distance: Double?
     @Published var torchOn = false
-    @Published var saving = false
-    @Published var finishedURL: URL?
+    @Published private(set) var bridge: EngineBridge?     // to the engine page measuring this recording, from the first pose on
+    @Published private(set) var finishedURL: URL?
 
     private var writer: ScanWriter?
     private var takes: [Int: Int] = [:]             // step → how many times it was taken again
@@ -64,7 +75,7 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
     var pose: SidePose { FingerSideModel.poses[min(step, FingerSideModel.steps - 1) % FingerSideModel.poses.count] }
     var setNumber: Int { min(step, FingerSideModel.steps - 1) / FingerSideModel.poses.count + 1 }
     var poseNumber: Int { min(step, FingerSideModel.steps - 1) % FingerSideModel.poses.count + 1 }
-    var done: Bool { step >= FingerSideModel.steps }
+    var capturing: Bool { phase == .capturing }
 
     override init() {
         super.init()
@@ -82,12 +93,11 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
         UIApplication.shared.isIdleTimerDisabled = true
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: [.duckOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
-        if !done && !saving { announce() }
+        if phase == .ready { announce() }
     }
 
     /// Leaving the screen: what was recorded is kept, an empty folder is not.
     func close() {
-        capturing = false
         setTorch(false)
         session.pause()
         speech.stopSpeaking(at: .immediate)
@@ -105,61 +115,110 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
 
     // MARK: poses
 
-    private func announce() {
-        status = pose.hint
+    private func announce(after news: String = "") {
+        status = news.isEmpty ? pose.hint : news + "\n" + pose.hint
+        say(pose.spoken)
+    }
+
+    private func say(_ text: String) {
         speech.stopSpeaking(at: .immediate)
-        let u = AVSpeechUtterance(string: pose.spoken)
+        let u = AVSpeechUtterance(string: text)
         u.voice = AVSpeechSynthesisVoice(language: "th-TH")
         u.rate = 0.52
         speech.speak(u)
     }
 
     func shoot() {
-        guard !capturing, !done, !saving else { return }
+        guard phase == .ready || phase == .refused else { return }
         if writer == nil {
-            do { writer = try ScanWriter(root: ScanStore.sideRoot) } catch { status = "บันทึกไฟล์ไม่ได้: \(error.localizedDescription)"; return }
+            do {
+                let w = try ScanWriter(root: ScanStore.sideRoot)
+                People.setName(UserDefaults.standard.string(forKey: "person") ?? "", of: w.dir)     // typed in on the home screen
+                let b = EngineBridge(scanDir: w.dir)
+                b.onSide = { [weak self] side in self?.judged(side) }
+                writer = w
+                bridge = b
+            } catch { status = "บันทึกไฟล์ไม่ได้: \(error.localizedDescription)"; return }
         }
+        if phase == .refused { takes[step, default: 0] += 1 }   // the refused frames stay in the file under a lower "take"
         shots = 0
         status = "ถือนิ่ง ๆ"
         tick.prepare()
         captureFrom = Date().addingTimeInterval(0.5)            // the press itself shakes the phone
-        capturing = true
+        phase = .capturing
     }
 
-    /// Take the pose before this one again. Its earlier frames stay in the file under a lower "take".
+    /// Take the pose before this one again.
     func back() {
-        guard !capturing, !saving, step > 0, !done else { return }
+        guard phase == .ready || phase == .refused, step > 0 else { return }
         step -= 1
         shots = 0
         takes[step, default: 0] += 1
+        phase = .ready
         announce()
     }
 
+    /// Go on without this pose: its finger gets no thickness from this set.
+    func skip() {
+        guard phase == .refused else { return }
+        next()
+    }
+
+    /// The frames of a pose are saved: let the engine page measure the recording so far.
     private func poseDone() {
-        capturing = false
+        guard let w = writer else { return }
+        phase = .checking
+        status = "กำลังตรวจ\(pose.title)…"
+        let now = step, take = takes[now] ?? 0
+        w.finish(palmUp: true, skipped: [:], extra: manifest(done: false)) { [weak self] _ in self?.bridge?.run() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + FingerSideModel.checkTime) { [weak self] in
+            guard let self = self, self.phase == .checking, self.step == now, (self.takes[now] ?? 0) == take else { return }
+            self.next("ตรวจท่าที่แล้วไม่ทัน ดูผลได้ตอนจบ")
+        }
+    }
+
+    /// The engine page's answer. It can come from an earlier call, so only one about the pose being checked counts.
+    private func judged(_ side: SideResult) {
+        guard phase == .checking,
+              let mine = side.poses.first(where: { $0.pose == pose.key && $0.set == setNumber && $0.take == (takes[step] ?? 0) }) else { return }
+        if mine.ok {
+            next(mine.mm.map { String(format: "ผ่าน: \(pose.title) %.1f มม. ใกล้ปลายนิ้ว", $0) } ?? "ผ่าน")
+        } else {
+            phase = .refused
+            status = mine.why
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            say("ยังใช้ไม่ได้ ดูรูปแล้วถ่ายใหม่")
+        }
+    }
+
+    private func next(_ news: String = "") {
         step += 1
         shots = 0
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        if done {
-            status = "ครบทุกท่าแล้ว กำลังบันทึก…"
+        if step >= FingerSideModel.steps {
             finish()
         } else {
-            announce()
+            phase = .ready
+            announce(after: news)
         }
+    }
+
+    private func manifest(done: Bool) -> [String: Any] {
+        ["kind": "side", "poses": FingerSideModel.poses.map { $0.key }, "sets": FingerSideModel.sets, "done": done]
     }
 
     func finish() {
         guard let w = writer else { return }
         writer = nil
-        guard total > 0 else { w.discard(); return }
-        saving = true
-        let info: [String: Any] = ["kind": "side", "poses": FingerSideModel.poses.map { $0.key }, "sets": FingerSideModel.sets]
-        w.finish(palmUp: true, skipped: [:], extra: info) { [weak self] url in
+        guard total > 0 else { w.discard(); phase = .ready; return }
+        phase = .saving
+        status = "กำลังบันทึก…"
+        w.finish(palmUp: true, skipped: [:], extra: manifest(done: true)) { [weak self] url in
             withExtendedLifetime(w) {}                          // the writer works only while someone holds it
             guard let self = self else { return }
-            self.saving = false
+            self.phase = .done
             self.finishedURL = url
-            self.status = url == nil ? "บันทึกไม่สำเร็จ" : "บันทึกแล้ว"
+            self.status = url == nil ? "บันทึกไม่สำเร็จ" : "บันทึกแล้ว ปิดหน้านี้ แล้วแตะรายการบนสุดเพื่อดูผล"
         }
     }
 
@@ -171,7 +230,7 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
         lastTime = t
         let d = FingerSideModel.centreDistance(frame)
         distance = d
-        guard capturing, Date() >= captureFrom, viewportSize.width > 0 else { return }
+        guard phase == .capturing, Date() >= captureFrom, viewportSize.width > 0 else { return }
         guard let dist = d, FingerSideModel.accepted.contains(dist) else {
             status = d == nil ? "อ่านระยะไม่ได้ ขยับมือถือเล็กน้อย" : "ระยะไม่พอดี ถือเหนือมือราว 30 ซม."
             return
@@ -198,7 +257,7 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.busy = false
-                guard self.capturing, self.step == now, let w = self.writer else { return }
+                guard self.phase == .capturing, self.step == now, let w = self.writer else { return }
                 var entry = about
                 entry["lmc"] = found
                 let sure = found.count == 21 && found.allSatisfy { $0[2] > 0.3 }
@@ -254,13 +313,19 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
 struct FingerSideCamera: View {
     @StateObject private var model = FingerSideModel()
     @Environment(\.dismiss) private var dismiss
-    @State private var share: SharedFile?
 
     var body: some View {
         ZStack {
+            // the engine page, measuring out of sight; it must be on screen, or iOS may put it to sleep
+            if let bridge = model.bridge {
+                EngineWebView(scanDir: bridge.scanDir, bridge: bridge)
+                    .frame(width: 2, height: 2)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             ARCameraView(session: model.session) { size in model.viewportSize = size }
                 .ignoresSafeArea()
-            if !model.done {
+            if model.phase != .done {
                 Canvas { ctx, size in
                     let r = FingerSideModel.box(in: size, flat: model.pose.key == "flat")
                     ctx.stroke(Path(roundedRect: r, cornerRadius: 24), with: .color(model.capturing ? .green : .white),
@@ -273,25 +338,42 @@ struct FingerSideCamera: View {
             VStack(spacing: 10) {
                 hud
                 Spacer()
-                controls
+                HStack(alignment: .bottom) {
+                    controls
+                    Spacer()
+                    pictures
+                }
             }
             .padding()
         }
         .onAppear { model.open() }
         .onDisappear { model.close() }
-        .sheet(item: $share) { f in ShareSheet(items: [f.url]) }
+    }
+
+    /// The pose to make; after a refused side pose also the usual mistake.
+    @ViewBuilder private var pictures: some View {
+        if model.phase == .ready || model.phase == .refused {
+            VStack(spacing: 8) {
+                if model.phase == .refused && model.pose.picture == "side" {
+                    PosePicture(name: "nail", right: false).frame(width: 96)
+                }
+                PosePicture(name: model.pose.picture, right: true).frame(width: 96)
+            }
+            .allowsHitTesting(false)
+        }
     }
 
     private var hud: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !model.done {
+            if model.phase != .done {
                 Text("\(model.pose.title) · ท่า \(model.poseNumber)/\(FingerSideModel.poses.count) · รอบ \(model.setNumber)/\(FingerSideModel.sets)")
                     .font(.headline)
             }
             Text(model.status)
                 .font(.subheadline)
+                .foregroundStyle(model.phase == .refused ? .yellow : .white)
                 .fixedSize(horizontal: false, vertical: true)
-            if !model.done {
+            if model.phase != .done {
                 if let d = model.distance {
                     Text(String(format: "ระยะ %.0f ซม.", d * 100) + (FingerSideModel.ideal.contains(d) ? "" : " · ให้ได้ราว 30 ซม."))
                         .font(.subheadline.monospacedDigit())
@@ -308,36 +390,38 @@ struct FingerSideCamera: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
+    private var shootTitle: String {
+        switch model.phase {
+        case .checking: return "กำลังตรวจ…"
+        case .refused: return "ถ่ายใหม่"
+        default: return "ถ่าย\(model.pose.title)"
+        }
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
             side("ปิด", "xmark") { dismiss() }
-            if let url = model.finishedURL {
-                Button {
-                    DispatchQueue.global(qos: .userInitiated).async {
-                        let z = ScanStore.zip(url)
-                        DispatchQueue.main.async { share = z.map { SharedFile(url: $0) } }
-                    }
-                } label: {
-                    Label("ส่งไฟล์", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-            } else if !model.done {
+            if model.phase != .done && model.phase != .saving {
                 side(model.torchOn ? "ปิดไฟ" : "ไฟฉาย", model.torchOn ? "flashlight.on.fill" : "flashlight.off.fill") { model.setTorch(!model.torchOn) }
-                if model.step > 0 {
+                if model.phase == .refused {
+                    side("ข้ามท่านี้", "forward.end") { model.skip() }
+                } else if model.step > 0 {
                     side("ถ่ายท่าก่อนใหม่", "arrow.counterclockwise") { model.back() }
-                        .disabled(model.capturing)
+                        .disabled(model.phase != .ready)
+                }
+                if model.phase == .ready && model.setNumber > 1 && model.poseNumber == 1 {
+                    side("จบที่ \(model.setNumber - 1) รอบ", "checkmark") { model.finish() }
                 }
                 Button {
                     model.shoot()
                 } label: {
-                    Text("ถ่าย\(model.pose.title)").frame(maxWidth: .infinity)
+                    Text(shootTitle).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.capturing || model.saving)
+                .disabled(model.phase != .ready && model.phase != .refused)
             }
         }
         .frame(width: 190)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .controlSize(.large)
     }
 
@@ -350,43 +434,76 @@ struct FingerSideCamera: View {
     }
 }
 
+/// One drawing of a pose, marked right or wrong.
+struct PosePicture: View {
+    let name: String
+    let right: Bool
+
+    var body: some View {
+        Image(uiImage: UIImage(named: "pose-\(name).png") ?? UIImage())
+            .resizable()
+            .scaledToFit()
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(right ? Color.green : Color.red, lineWidth: 3))
+            .overlay(alignment: .topTrailing) {
+                Image(systemName: right ? "checkmark.circle.fill" : "xmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(Color.white, right ? Color.green : Color.red)
+                    .padding(5)
+            }
+            .accessibilityLabel(right ? "ท่าที่ถูก" : "ท่าที่ผิด")
+    }
+}
+
 /// Home screen → ทดลอง: what to do, the camera screen, and the recordings kept so far.
 struct FingerSideView: View {
     @State private var showCamera = false
     @State private var saved: [URL] = []
-    @State private var share: SharedFile?
+    @AppStorage("person") private var person = ""          // typed in on the home screen
     private let supported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+    private var name: String { People.clean(person) }
 
     var body: some View {
         List {
             Section {
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(spacing: 6) {
+                        PosePicture(name: "side", right: true)
+                        Text("เห็นด้านข้างนิ้ว เล็บอยู่ที่ขอบขวา")
+                    }
+                    VStack(spacing: 6) {
+                        PosePicture(name: "nail", right: false)
+                        Text("เห็นเล็บเต็ม ได้ความกว้าง ไม่ใช่ความหนา")
+                    }
+                }
+                .font(.footnote)
+                .multilineTextAlignment(.center)
                 Label("ใช้โต๊ะสีเข้ม แสงสว่าง ถือมือถือด้วยมือซ้ายเหนือมือขวาราว 30 ซม. ให้ขนานโต๊ะ", systemImage: "1.circle")
                 Label("ทำตามท่าที่แอปบอก ให้ปลายนิ้วชี้ไปทางขอบบนจอ และนิ้วอยู่ในกรอบ", systemImage: "2.circle")
-                Label("กดปุ่มถ่ายแล้วค้างไว้ราว 2 วินาที เครื่องจะสั่นเมื่อเสร็จแต่ละท่า", systemImage: "3.circle")
+                Label("กดปุ่มถ่ายแล้วค้างไว้ราว 2 วินาที แอปจะตรวจทันที ถ้าท่าไม่ถูกจะให้ถ่ายใหม่", systemImage: "3.circle")
                 Label("มี \(FingerSideModel.poses.count) ท่า ทำ \(FingerSideModel.sets) รอบ เพื่อดูว่าได้ค่าเดิมไหม", systemImage: "4.circle")
             } header: {
                 Text("ทดลอง: ความหนานิ้วจากด้านข้าง")
             } footer: {
-                Text(supported ? "ยังไม่แสดงผลในแอป ภาพเก็บไว้ในเครื่องนี้ เพื่อส่งไปวิเคราะห์ในคอม" : "เครื่องนี้ไม่มี LiDAR ใช้หน้านี้ไม่ได้")
+                Text(supported ? "ความหนาที่ได้จะไปอยู่ในผลสแกนของคนเดียวกัน แทนค่าที่ประมาณจากความกว้าง · ภาพเก็บไว้ในเครื่องนี้" : "เครื่องนี้ไม่มี LiDAR ใช้หน้านี้ไม่ได้")
             }
             .font(.subheadline)
             Section {
                 Button { showCamera = true } label: {
-                    Label("เริ่ม", systemImage: "camera").font(.headline)
+                    Label(name.isEmpty ? "ใส่ชื่อเจ้าของมือในหน้าแรกก่อน" : "เริ่มถ่ายมือของ \(name)", systemImage: "camera").font(.headline)
                 }
-                .disabled(!supported)
+                .disabled(!supported || name.isEmpty)
             }
             Section("ที่บันทึกไว้") {
                 if saved.isEmpty { Text("ยังไม่มี").foregroundStyle(.secondary) }
                 ForEach(saved, id: \.self) { url in
-                    Button {
-                        DispatchQueue.global(qos: .userInitiated).async {
-                            let z = ScanStore.zip(url)
-                            DispatchQueue.main.async { share = z.map { SharedFile(url: $0) } }
-                        }
+                    NavigationLink {
+                        ResultView(scanURL: url)
                     } label: {
-                        Label(url.lastPathComponent.replacingOccurrences(of: "_", with: " "), systemImage: "square.and.arrow.up")
-                            .font(.body.monospacedDigit())
+                        VStack(alignment: .leading) {
+                            Text(url.lastPathComponent.replacingOccurrences(of: "_", with: " ")).font(.body.monospacedDigit())
+                            if !People.name(of: url).isEmpty { Text(People.name(of: url)).font(.caption).foregroundStyle(.secondary) }
+                        }
                     }
                 }
                 .onDelete { idx in
@@ -403,7 +520,6 @@ struct FingerSideView: View {
         }) {
             FingerSideCamera()
         }
-        .sheet(item: $share) { f in ShareSheet(items: [f.url]) }
     }
 
     private func reload() { saved = ScanStore.list(in: ScanStore.sideRoot) }

@@ -80,7 +80,7 @@ enum People {
         let whole = ["hand_length": "ความยาวมือ", "hand_width": "ความกว้างมือ", "palm_thickness": "ความหนาฝ่ามือ"]
         if let text = whole[key] { return text }
         let fingers = ["thumb": "นิ้วโป้ง", "index": "นิ้วชี้", "middle": "นิ้วกลาง", "ring": "นิ้วนาง", "little": "นิ้วก้อย"]
-        let kinds = ["length": "ความยาว", "width": "ความกว้างท่อนโคน", "width2": "ความกว้างท่อนกลาง", "thickness": "ความหนา", "circ": "เส้นรอบ"]
+        let kinds = ["length": "ความยาว", "width": "ความกว้างท่อนโคน", "width2": "ความกว้างท่อนกลาง", "thickness": "ความหนาท่อนโคน", "thickness2": "ความหนาท่อนกลาง", "circ": "เส้นรอบ"]
         let parts = key.split(separator: "_").map { String($0) }
         guard parts.count == 2, let finger = fingers[parts[0]], let kind = kinds[parts[1]] else { return key }
         return finger + " " + kind

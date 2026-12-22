@@ -216,7 +216,7 @@ def simulated():
     fails = []
 
     def check(what, ok, got=''):
-        print(('ok    ' if ok else 'WRONG ') + what + (f'   {got}' if got != '' else ''), flush=True)
+        print(('ok    ' if ok else 'WRONG ') + what + (f'   {got}' if got not in ('', 0) else ''), flush=True)
         fails.extend([] if ok else [what])
     from concurrent.futures import ProcessPoolExecutor
     with ProcessPoolExecutor(4) as pool, Engine() as e:                # drawing a recording takes about 10 s
@@ -240,7 +240,8 @@ def simulated():
                 text = ', '.join(f"{k}: {np.mean(v):+.2f} mean, {max(map(abs, v)):.2f} most ({len(v)})" for k, v in off.items() if v)
                 lim = 0.5 if roll == 0 else 0.9
                 check(f'{name} hand, turned {roll}°: every pose taken, thickness within {lim} mm', not bad and len(off['seen'] + off['est']) == 14 and max(map(abs, off['seen'] + off['est'])) < lim, text + (f' refused: {bad}' if bad else ''))
-                check('   no page errors', not pg.errors, pg.errors or '')
+                empty = pg.evaluate("() => [...document.querySelectorAll('#tb tr[data-v=\"\"]')].filter(r => r.getClientRects().length).length")
+                check('   the page shows only rows with a value, no page errors', not pg.errors and empty == 0, pg.errors or (empty and f'{empty} empty rows'))
                 pg.close()
         files, man = nails.result()                                        # nails to the camera, like the first real recording
         pg = e.page(files); side = side_of(e.run(pg))

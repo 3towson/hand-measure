@@ -1,0 +1,64 @@
+"""Draw the pictures of the finger-thickness poses for the app: ios/HandMeasure/Poses/pose-*.png.
+
+    python tools/make_pose_art.py
+
+What the phone should see from above, fingertips to the top of the screen. Drawings, not photos: the repo is public.
+Needs playwright (as test_engine.py). FingerSideView.swift shows them by name.
+"""
+import os
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DST = os.path.join(ROOT, 'ios', 'HandMeasure', 'Poses')
+SKIN, DARK, LINE, NAIL = '#dba88b', '#c98f72', '#6b4030', '#f7dfd2'
+SHAPE = f'fill="{SKIN}" stroke="{LINE}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"'
+FOLD = f'fill="none" stroke="{LINE}" stroke-width="4" stroke-linecap="round" opacity=".55"'
+
+# the fist standing on its little-finger edge: curled fingers to the left (palm side), back of the hand to the right
+EDGE_FIST = f'''
+<rect x="62" y="236" width="80" height="46" rx="23" {SHAPE}/><rect x="56" y="272" width="84" height="46" rx="23" {SHAPE}/>
+<path d="M112 238 C112 214 186 206 206 236 C232 274 238 316 262 420 L150 420 C142 380 104 340 104 296 Z" {SHAPE}/>'''
+PICTURES = {
+    # side view: a slim finger with a full pad on the left, the nail only a sliver on its right edge
+    'side': EDGE_FIST + f'''
+<path d="M133 262 L135 120 C133 84 137 58 153 50 C166 46 173 64 174 92 L180 160 L186 262" {SHAPE}/>
+<path d="M163 53 C173 60 177 80 177 98 L171 98 C171 80 169 66 163 53 Z" fill="{NAIL}" stroke="{LINE}" stroke-width="3"/>
+<path d="M136 172 q12 4 20 0 M135 118 q9 4 16 0" {FOLD}/>
+<path d="M108 330 C92 300 100 272 124 262 C146 254 164 262 160 280 C156 296 138 296 134 312" {SHAPE}/>''',
+    # the same finger with the back of the hand up: the whole nail shows, three knuckles beside it
+    'nail': f'''
+<rect x="150" y="196" width="50" height="76" rx="25" {SHAPE}/><rect x="192" y="206" width="48" height="76" rx="24" {SHAPE}/><rect x="230" y="224" width="42" height="70" rx="21" {SHAPE}/>
+<path d="M96 260 C100 236 130 230 160 238 C200 236 256 250 268 284 C276 320 246 360 240 420 L124 420 C120 370 88 330 96 260 Z" {SHAPE}/>
+<path d="M96 290 L100 90 C100 62 112 48 126 48 C140 48 152 62 152 90 L156 290" {SHAPE}/>
+<path d="M110 92 C108 66 116 58 126 58 C136 58 144 66 142 92 C138 102 114 102 110 92 Z" fill="{NAIL}" stroke="{LINE}" stroke-width="3"/>
+<path d="M108 160 q18 8 36 0 M108 172 q18 8 36 0" {FOLD}/>''',
+    'thumb': EDGE_FIST + f'''
+<rect x="58" y="308" width="80" height="44" rx="22" {SHAPE}/>
+<path d="M112 420 C104 360 118 330 124 280 L122 120 C120 78 132 54 150 54 C170 54 180 78 180 120 L188 226 C222 250 240 330 262 420 Z" {SHAPE}/>
+<path d="M134 104 C132 76 140 66 151 66 C162 66 170 76 168 104 C164 114 138 114 134 104 Z" fill="{NAIL}" stroke="{LINE}" stroke-width="3"/>
+<path d="M134 164 q17 8 36 0" {FOLD}/>''',
+    'flat': f'''
+<rect x="66" y="112" width="34" height="150" rx="17" transform="rotate(-12 83 262)" {SHAPE}/><rect x="102" y="66" width="37" height="190" rx="18" transform="rotate(-3 120 256)" {SHAPE}/>
+<rect x="142" y="46" width="38" height="210" rx="19" {SHAPE}/><rect x="184" y="68" width="37" height="190" rx="18" transform="rotate(5 202 256)" {SHAPE}/>
+<rect x="206" y="222" width="42" height="124" rx="21" transform="rotate(40 227 330)" {SHAPE}/>
+<path d="M78 240 C96 226 200 226 218 240 C230 280 226 330 204 366 L200 420 L108 420 L102 366 C80 330 72 280 78 240 Z" fill="{SKIN}"/>
+<path d="M78 244 C72 280 80 330 102 366 L108 420 M200 420 L204 366 C214 350 220 336 224 322" fill="none" stroke="{LINE}" stroke-width="5" stroke-linecap="round"/>
+<path d="M96 284 q50 -22 104 -6 M92 306 q44 -10 76 18 M150 344 q8 -50 48 -58" {FOLD}/>''',
+}
+
+
+def main():
+    from playwright.sync_api import sync_playwright
+    os.makedirs(DST, exist_ok=True)
+    with sync_playwright() as p:
+        exe = os.environ.get('CHROME')
+        b = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
+        pg = b.new_page(viewport={'width': 300, 'height': 400}, device_scale_factor=1.5)
+        for name, svg in PICTURES.items():
+            pg.set_content(f'<style>body{{margin:0;background:#15191c}}svg{{display:block}}</style><svg width="300" height="400" viewBox="20 10 300 400">{svg}</svg>')
+            pg.screenshot(path=os.path.join(DST, f'pose-{name}.png'))
+        b.close()
+    print('pictures ->', os.path.relpath(DST, ROOT), sorted(os.listdir(DST)))
+
+
+if __name__ == '__main__':
+    main()
