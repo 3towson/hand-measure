@@ -35,6 +35,19 @@ enum ScanStore {
         return best
     }
 
+    /// A side recording whose result is missing or older than its frames: the camera screen was closed, or the app was
+    /// stopped, before the engine page had measured the last pose.
+    static func unmeasuredSide() -> URL? {
+        func changed(_ file: URL) -> Date? {
+            (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+        }
+        return list(in: sideRoot).first { dir in
+            guard let frames = changed(dir.appendingPathComponent("manifest.json")) else { return false }
+            guard let result = changed(dir.appendingPathComponent("side.json")) else { return true }
+            return result < frames
+        }
+    }
+
     /// The values of the saved result, one per line ("hand_length\tความยาวมือ\t182.1"); those not measured are left out.
     static func values(of dir: URL) -> [(key: String, mm: Double)] {
         guard let text = try? String(contentsOf: dir.appendingPathComponent("result.txt"), encoding: .utf8) else { return [] }

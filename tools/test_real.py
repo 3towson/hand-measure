@@ -8,7 +8,7 @@ made-up result in the table. What the app does with the messages is in ios/HandM
 import json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_engine import ROOT, serve  # noqa: E402
+from test_engine import open_engine, serve  # noqa: E402
 
 APP = '''window.sent = []; window.webkit = {messageHandlers: {hm: {postMessage: m => window.sent.push(m)}}};'''
 BOX = '''([k, v]) => { const b = document.querySelectorAll('#tb tr[data-v]')[METRICS.findIndex(m => m[0] === k)].querySelector('input'); b.value = v; b.dispatchEvent(new Event('input', {bubbles: true})); }'''
@@ -23,12 +23,7 @@ def main():
     def check(what, ok, got=''):
         print(('ok    ' if ok else 'WRONG ') + what + ('' if ok else f'   {got}'))
         fails.extend([] if ok else [what])
-    # make_engine.py wraps the page's script in a block, so its names cannot be reached from outside: taken off here
-    html = open(os.path.join(ROOT, 'ios', 'HandMeasure', 'Engine', 'engine.html'), encoding='utf-8').read()
-    a, z = '<script>\n{\n// Measuring code', '\n}\n</script>\n</body>'
-    if html.count(a) != 1 or html.count(z) != 1:
-        raise SystemExit('engine.html is wrapped differently now: update this test')
-    html = html.replace(a, a.replace('{\n', '')).replace(z, z.replace('}\n', ''))
+    html = open_engine()
     with sync_playwright() as p:
         exe = os.environ.get('CHROME')
         b = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()

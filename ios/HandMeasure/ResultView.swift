@@ -61,6 +61,7 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
     weak var web: WKWebView?
     var onStatus: (String) -> Void = { _ in }
     var onSide: (SideResult) -> Void = { _ in }
+    var live = false                    // out of sight (FingerSideView): only the message matters, no table is drawn
     init(scanDir: URL) { self.scanDir = scanDir }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -91,7 +92,7 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
 
     /// Measures the scan. For a side recording it can be called again after every pose: only new frames are measured.
     func run() {
-        web?.evaluateJavaScript("window.runScan && window.runScan('scan/')", completionHandler: nil)
+        web?.evaluateJavaScript("window.sideLive = \(live); window.runScan && window.runScan('scan/')", completionHandler: nil)
     }
 }
 
@@ -156,7 +157,7 @@ struct ResultView: View {
                 Button("บันทึก") {
                     People.setName(typed, of: scanURL)
                     person = People.name(of: scanURL)
-                    holder.bridge?.web?.evaluateJavaScript("window.loadReal && window.loadReal()", completionHandler: nil)
+                    holder.bridge?.run()        // measured again: finger thickness and real sizes belong to the person
                 }
                 Button("ยกเลิก", role: .cancel) {}
             } message: {

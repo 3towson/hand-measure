@@ -11,11 +11,14 @@ const SIDE_VIEWS = {
 const SIDE_AT = Array.from({length: 31}, (_, i) => 5 + 2.5 * i);
 const SIDE_JUMP = 1.5;        // mm between two neighbouring spots; a finger itself changes by up to 1.2 (the thumb's pad)
 const SIDE_LOST = 10;         // near side less than this above the table (mm): LiDAR has lost the finger
-const SIDE_SHAKE = 0.8;       // sd (mm) of one spot over the frames of a pose; a still hand gives 0.05-0.3
-// Thickness over width near the fingertip (7.5-17.5 mm from it). On the first recording the owner held the back of the
-// hand up, nails to the camera, and the "thickness" came out 0.97-1.13 of the width. From the side it must be less;
-// how much less is not known yet (no recording of the right pose), so the bar sits just under what the wrong pose gave.
-const SIDE_NAIL = 0.94;
+const SIDE_SHAKE = 0.6;       // sd (mm) of one spot over the frames of a pose; a still hand gave 0.05-0.42
+// Thickness over width near the fingertip (7.5-17.5 mm from it): when a pose shows the wrong side of the finger, both are
+// the same size. On the first recording the owner held the back of the hand up, nails to the camera, and index to little
+// came out at 0.98-1.09; the thumb, taken right, at 0.91-0.93. How far under 1 a right view of the other fingers lies is not
+// known yet (none recorded), so the bar sits just under what the wrong pose gave. A hand turned half way (45°) still
+// passes and reads 1-2 mm too thick: move the bar down when the right pose has been recorded. The thumb is nearly as thick
+// as it is wide, so its bar is higher.
+const SIDE_NAIL = 0.94, SIDE_NAIL_THUMB = 0.97;
 
 // Distance (px) from p along the unit vector d to where the red channel falls half way from skin to table, or null.
 // Needs a dark, plain table.
@@ -160,9 +163,9 @@ function measureSideFrame(img, W, H, depth, K, fr) {
   }
   return {views: out};
 }
-// One recorded pose (its frames measured): what it gives per finger, or why it is not used. width: the finger's flat
-// profile, to tell a side view from a view of the nail.
-function judgeSidePose(pose, frames, flatWidth) {
+// One recorded pose (its frames measured): what it gives per finger, or why it is not used. flat: the same finger's
+// profile from the flat hand, which shows its other side.
+function judgeSidePose(pose, frames, flat) {
   const need = Object.keys(SIDE_VIEWS).filter(f => SIDE_VIEWS[f].thickness === pose || SIDE_VIEWS[f].width === pose), got = {};
   for (const f of need) {
     const v = frames.map(fr => fr.views && fr.views[f]).filter(Boolean), enough = Math.max(2, frames.length / 2);
@@ -183,11 +186,11 @@ function judgeSidePose(pose, frames, flatWidth) {
   if (!g || g.w.filter(x => x != null).length < 8) return bad(`หาขอบ${name}ไม่เจอ · ให้นิ้วชี้ขึ้นขอบบนจอ อยู่ในกรอบ บนโต๊ะสีเข้ม`);
   if (g.shake > SIDE_SHAKE) return bad('นิ้วหรือมือถือขยับ · ถือนิ่ง ๆ แล้วถ่ายใหม่');
   if (pose !== 'little' && g.near < SIDE_LOST) return bad(`LiDAR ไม่เห็น${name} · ยกนิ้วให้ลอยจากโต๊ะ แล้วถ่ายใหม่`);
-  if (SIDE_VIEWS[pose].thickness === pose && flatWidth) {
-    const r = [1, 2, 3, 4, 5].filter(k => g.w[k] != null && flatWidth[k] != null).map(k => g.w[k] / flatWidth[k]);
-    if (r.length) g.ratio = median(r);
-    if (g.ratio > SIDE_NAIL) return bad(`${name}: เห็นเล็บเต็ม ไม่ใช่ด้านข้าง · ตั้งมือบนสันมือ หมุนจนเล็บหันไปทางขวา`);
-  }
+  // without the flat hand nobody can tell which side this is, and a width would pass for a thickness
+  if (!flat) return bad('ยังไม่มีภาพมือแบนที่ใช้ได้ · กลับไปถ่ายมือแบนก่อน');
+  const side = SIDE_VIEWS[pose].thickness === pose, r = [1, 2, 3, 4, 5].filter(k => g.w[k] != null && flat[k] != null).map(k => side ? g.w[k] / flat[k] : flat[k] / g.w[k]);
+  g.ratio = r.length ? median(r) : null;
+  if (!(g.ratio <= (pose === 'thumb' ? SIDE_NAIL_THUMB : SIDE_NAIL))) return bad(side ? `${name}: เห็นเล็บเต็ม ไม่ใช่ด้านข้าง · ตั้งมือบนสันมือ หมุนจนเล็บหันไปทางขวา` : `${name}: เห็นด้านข้าง ท่านี้ต้องเห็นเล็บเต็ม · หมุนมือจนเล็บหันเข้าหากล้อง`);
   return {ok: true, got};
 }
 // A profile's value s mm from the tip, or null; up to `past` mm beyond the last spot seen it is that spot's value.
@@ -250,16 +253,28 @@ function applySide(sum, side) {
       if (at && at.thickness != null && !at.est) put(f + key, at.thickness, 'วัดจากภาพด้านข้าง');
       else if (at && s.ratio != null && w) put(f + key, s.ratio * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้');
     }
-    const w = sum[f + '_width'], t = sum[f + '_thickness'];
+    const w = f === 'thumb' && !(s.base && s.base.width != null) ? null : sum[f + '_width'], t = sum[f + '_thickness'];
     if (w && t && t.how) put(f + '_circ', ramanujan(w.median / 2, t.median / 2), 'คิดจากความกว้างกับความหนาที่วัดจากด้านข้าง');
   }
   sum._side = side;
   return sum;
 }
+// The same for the fingers' shape (window.__result.shape, backlog E4-05: per finger widths [[mm from the tip, mm], ...]):
+// adds thickness in the same form, only where it was seen, and ratio (thickness/width) for the spots that were not.
+// The thumb, which has no shape from a scan, gets its widths from here too.
+function addSideShape(shape, side) {
+  const pairs = p => SIDE_AT.map((d, k) => [d, p && p[k]]).filter(([, x]) => x != null);
+  for (const [f, s] of Object.entries((side && side.fingers) || {})) {
+    if (!s.thickness) continue;
+    const own = shape[f] || (shape[f] = {widths: pairs(s.width), from: {}});
+    own.thickness = pairs(s.thickness); own.ratio = s.ratio; own.from.thickness = 'scan';
+  }
+  return shape;
+}
 
 // ------------------------------------------------------------------ a side recording saved by the app
 // Measures the frames not measured yet, so the app can call it again after every pose. Posts the result to Swift
-// ('side'); shows the page only when the recording is complete (man.done) or the page is opened on its own.
+// ('side'). window.sideLive: the page runs out of sight, only for the message.
 const sideSeen = new Map();                                        // jpg name → its measured frame
 async function sideFromFrames(man, file) {
   const W = man.image.w, H = man.image.h, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
@@ -273,7 +288,7 @@ async function sideFromFrames(man, file) {
     sideSeen.set(fr.jpg, {pose: fr.pose, set: fr.set, take: fr.take, ...measureSideFrame(g.getImageData(0, 0, W, H).data, W, H, {w: man.depth.w, h: man.depth.h, data}, fr.K, fr)});
   }
   const side = summarizeSide(man.frames.map(fr => sideSeen.get(fr.jpg)));
-  if (man.done !== false) {
+  if (!window.sideLive) {
     const sum = {_down: false};
     for (const [k] of METRICS) sum[k] = null;
     for (const [f, s] of Object.entries(side.fingers)) for (const [spot, key] of [['base', '_width'], ['mid', '_width2']])
@@ -286,12 +301,12 @@ async function sideFromFrames(man, file) {
     $('meta').textContent = `ใช้ได้ ${side.poses.length - bad.length} จาก ${side.poses.length} ท่า` +
       why.map(w => ` · ${w} (รอบ ${bad.filter(p => p.why.startsWith(w)).map(p => p.set).join(', ')})`).join('');
     lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
-    window.__result = {source: 'side', summary: sum, side};
+    window.__result = {source: 'side', summary: sum, side, shape: addSideShape({}, side)};
     $('out').style.display = 'block';
     say('เสร็จแล้ว', 1);
   }
   native({type: 'side', text: JSON.stringify(side)});
-  if (man.done !== false) await window.loadReal();
+  if (!window.sideLive) await window.loadReal();
 }
 // The poses side by side, fingertips up, with the lines measured; a refused pose has a red frame.
 async function drawSide(man, side, canvas, grab) {

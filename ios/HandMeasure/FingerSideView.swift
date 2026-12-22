@@ -39,6 +39,7 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
     static let steps = poses.count * sets
     static let accepted = 0.20...0.50               // distance to what is in the middle of the picture (metres)
     static let ideal = 0.25...0.38
+    static let about: [String: Any] = ["kind": "side", "poses": poses.map { $0.key }, "sets": sets]     // for manifest.json
     static let checkTime = 10.0                     // seconds to wait for the engine; without an answer the recording goes on
 
     enum Phase: Equatable {
@@ -63,7 +64,7 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
     @Published private(set) var finishedURL: URL?
 
     private var writer: ScanWriter?
-    private var takes: [Int: Int] = [:]             // step → how many times it was taken again
+    private var takes: [Int: Int] = [:]             // step → its latest take (0, 1, ...); earlier ones stay in the file and do not count
     private var total = 0
     private var busy = false
     private var lastTime: TimeInterval = 0
@@ -135,12 +136,13 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
                 let w = try ScanWriter(root: ScanStore.sideRoot)
                 People.setName(UserDefaults.standard.string(forKey: "person") ?? "", of: w.dir)     // typed in on the home screen
                 let b = EngineBridge(scanDir: w.dir)
+                b.live = true
                 b.onSide = { [weak self] side in self?.judged(side) }
                 writer = w
                 bridge = b
             } catch { status = "บันทึกไฟล์ไม่ได้: \(error.localizedDescription)"; return }
         }
-        if phase == .refused { takes[step, default: 0] += 1 }   // the refused frames stay in the file under a lower "take"
+        takes[step] = (takes[step] ?? -1) + 1
         shots = 0
         status = "ถือนิ่ง ๆ"
         tick.prepare()
@@ -153,14 +155,16 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
         guard phase == .ready || phase == .refused, step > 0 else { return }
         step -= 1
         shots = 0
-        takes[step, default: 0] += 1
         phase = .ready
         announce()
     }
 
+    /// Without a flat hand no other pose can be judged, so the first one cannot be left out.
+    var canSkip: Bool { phase == .refused && step > 0 }
+
     /// Go on without this pose: its finger gets no thickness from this set.
     func skip() {
-        guard phase == .refused else { return }
+        guard canSkip else { return }
         next()
     }
 
@@ -170,7 +174,7 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
         phase = .checking
         status = "กำลังตรวจ\(pose.title)…"
         let now = step, take = takes[now] ?? 0
-        w.finish(palmUp: true, skipped: [:], extra: manifest(done: false)) { [weak self] _ in self?.bridge?.run() }
+        w.finish(palmUp: true, skipped: [:], extra: FingerSideModel.about) { [weak self] _ in self?.bridge?.run() }
         DispatchQueue.main.asyncAfter(deadline: .now() + FingerSideModel.checkTime) { [weak self] in
             guard let self = self, self.phase == .checking, self.step == now, (self.takes[now] ?? 0) == take else { return }
             self.next("ตรวจท่าที่แล้วไม่ทัน ดูผลได้ตอนจบ")
@@ -203,17 +207,13 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
         }
     }
 
-    private func manifest(done: Bool) -> [String: Any] {
-        ["kind": "side", "poses": FingerSideModel.poses.map { $0.key }, "sets": FingerSideModel.sets, "done": done]
-    }
-
     func finish() {
         guard let w = writer else { return }
         writer = nil
         guard total > 0 else { w.discard(); phase = .ready; return }
         phase = .saving
         status = "กำลังบันทึก…"
-        w.finish(palmUp: true, skipped: [:], extra: manifest(done: true)) { [weak self] url in
+        w.finish(palmUp: true, skipped: [:], extra: FingerSideModel.about) { [weak self] url in
             withExtendedLifetime(w) {}                          // the writer works only while someone holds it
             guard let self = self else { return }
             self.phase = .done
@@ -403,11 +403,12 @@ struct FingerSideCamera: View {
             side("ปิด", "xmark") { dismiss() }
             if model.phase != .done && model.phase != .saving {
                 side(model.torchOn ? "ปิดไฟ" : "ไฟฉาย", model.torchOn ? "flashlight.on.fill" : "flashlight.off.fill") { model.setTorch(!model.torchOn) }
-                if model.phase == .refused {
+                if model.canSkip {
                     side("ข้ามท่านี้", "forward.end") { model.skip() }
-                } else if model.step > 0 {
+                }
+                if model.step > 0 {
                     side("ถ่ายท่าก่อนใหม่", "arrow.counterclockwise") { model.back() }
-                        .disabled(model.phase != .ready)
+                        .disabled(model.phase != .ready && model.phase != .refused)
                 }
                 if model.phase == .ready && model.setNumber > 1 && model.poseNumber == 1 {
                     side("จบที่ \(model.setNumber - 1) รอบ", "checkmark") { model.finish() }
@@ -459,6 +460,7 @@ struct PosePicture: View {
 struct FingerSideView: View {
     @State private var showCamera = false
     @State private var saved: [URL] = []
+    @State private var measuring: EngineBridge?            // a recording left without its result, measured out of sight
     @AppStorage("person") private var person = ""          // typed in on the home screen
     private let supported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
     private var name: String { People.clean(person) }
@@ -512,6 +514,14 @@ struct FingerSideView: View {
                 }
             }
         }
+        .background {
+            if let bridge = measuring {
+                EngineWebView(scanDir: bridge.scanDir, bridge: bridge)
+                    .id(bridge.scanDir)
+                    .frame(width: 2, height: 2)
+                    .accessibilityHidden(true)
+            }
+        }
         .navigationTitle("ความหนานิ้ว")
         .onAppear(perform: reload)
         .fullScreenCover(isPresented: $showCamera, onDismiss: {
@@ -522,5 +532,15 @@ struct FingerSideView: View {
         }
     }
 
-    private func reload() { saved = ScanStore.list(in: ScanStore.sideRoot) }
+    private func reload() {
+        saved = ScanStore.list(in: ScanStore.sideRoot)
+        let next = ScanStore.unmeasuredSide()
+        guard next != measuring?.scanDir else { return }
+        measuring = next.map { dir in
+            let b = EngineBridge(scanDir: dir)
+            b.live = true
+            b.onSide = { _ in reload() }
+            return b
+        }
+    }
 }
