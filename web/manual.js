@@ -22,9 +22,10 @@
       boxes[Object.keys(boxes).find(k => r.errors[k])].focus();
       return;
     }
-    window.__result = {source: 'manual', summary: r.summary, up: true};
+    window.__result = {source: 'manual', summary: r.summary, shape: r.shape, up: true};
     const s = r.summary;
     out.textContent = `ใช้ค่านี้แล้ว: ความยาวมือ ${s.hand_length.median.toFixed(1)} มม. · ความกว้างมือ ${s.hand_width.median.toFixed(1)} มม. ` +
+      `ความยาวนิ้วเป็นค่าประมาณจากสัดส่วนมือทั่วไป ไม่ได้วัด: ${Object.entries(r.shape).map(([f, x]) => `${TH[f]} ~${x.length.toFixed(0)}`).join(' · ')} มม. ` +
       '(มือ 3D และคะแนนเทียบเมาส์ยังไม่เปิดให้ใช้)';
   });
 })();
