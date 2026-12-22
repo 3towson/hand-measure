@@ -143,8 +143,10 @@ async function scanFromFrames(man, file) {
   let roundNos = [...new Set(results.map(r => roundOf(r.k)))].sort((a, b) => a - b);
   if (roundNos.some(n => inRound(n) >= 6)) roundNos = roundNos.filter(n => inRound(n) >= 6);
   const perRound = roundNos.length > 1 ? roundNos.map(n => ({round: n, sum: summarize(results.filter(r => roundOf(r.k) === n), up)})) : null;
-  const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(results.filter(r => roundNos.includes(roundOf(r.k))), up);
+  const usedFrames = results.filter(r => roundNos.includes(roundOf(r.k)));
+  const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(usedFrames, up), shape = fingerShape(usedFrames, sum);
   renderTable(sum);
+  renderShape(shape);
   drawBest(results[0], W, H);
   const dist = median(results.map(r => r.dist)), mm = s => s ? s.median.toFixed(1) : '—', byCard = results.some(r => r.card);
   // say how many rounds each value's mean took: combineRounds leaves out a round too far from the others, and a round
@@ -156,8 +158,10 @@ async function scanFromFrames(man, file) {
     (byCard ? ` · สเกลจากบัตร (เจอบัตรใน ${cardsSeen}/${chosen.length} เฟรม, ทางยาวโฟกัส ${focal ? Math.round(focal.f) + ' px จากบัตร ' + focal.n + ' เฟรม' : 'ใช้ค่าประมาณ ' + Math.round(results[0].K[0]) + ' px'})` : '') + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
     (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${sum._crease.averaged ? ' ไม่ชัดพอ จึงหาจากภาพเฉลี่ยของทุกเฟรม' : ''})${sum.hand_length ? ` ตามผิวมือแบบสายวัด ถ้าวัดแนวราบแบบไม้บรรทัดจะได้ ${sum._hl_flat.toFixed(1)} มม.` : ''}` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '') +
     (perRound ? ` · ${allIn ? 'ค่าเฉลี่ยจาก' : 'ค่าจาก'} ${perRound.length} รอบ: ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม.${took('hand_length')}, ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.${took('hand_width')}` : '');
+  const nails = Object.keys(FINGERS).map(f => [f, median(usedFrames.map(r => r.m._nail && r.m._nail[f]).filter(x => x != null))]).filter(([, x]) => x >= NAIL_MIN);
+  if (nails.length) $('meta').textContent += ` · เล็บยาว (${nails.map(([f, x]) => `${TH[f]} ${x.toFixed(0)} มม.`).join(', ')}): วัดถึงปลายเนื้อนิ้ว ไม่นับเล็บ`;
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n');
-  window.__result = {source: byCard ? 'card' : 'scan', summary: sum, frames: results.length, total: N, dist, rejects, up, focal,
+  window.__result = {source: byCard ? 'card' : 'scan', summary: sum, shape, frames: results.length, total: N, dist, rejects, up, focal,
     rounds: perRound && perRound.map(p => ({round: p.round, hand_length: p.sum.hand_length && +p.sum.hand_length.median.toFixed(1), hand_width: p.sum.hand_width && +p.sum.hand_width.median.toFixed(1)})),
     per: results.map(r => ({k: r.k, round: roundOf(r.k), d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1), Wraw: r.m._hw_raw && +r.m._hw_raw.toFixed(1), sp: r.m._spread && +r.m._spread.toFixed(1),
       len: (r.lines.find(l => /^Len/.test(l[2])) || []).slice(0, 2).map(p => p.map(v => +v.toFixed(1))),     // crease (or wrist) point, fingertip (px)
@@ -166,7 +170,36 @@ async function scanFromFrames(man, file) {
   $('out').style.display = 'block';
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
   native({type: 'result', text: lastText, meta: $('meta').textContent});
+  await window.loadReal();
 }
+// The real sizes (tape or caliper) typed into the table's "วัดเอง" boxes. The app keeps them per person: real.json says
+// whose hand the scan shows and the sizes known so far ({name, real: {key: mm}}), and every change goes back to it
+// ('real'). A size that cannot be right (centimetres, a slip) is not sent. Anywhere else (tools/test_engine.py) there is
+// no app to keep them and the boxes only show the difference.
+let realFilling = false;
+const realBoxes = () => [...$('tb').querySelectorAll('tr[data-v]')].map((tr, i) => ({key: METRICS[i][0], label: METRICS[i][1], box: tr.querySelector('input')}));
+const realNote = t => { let p = $('realnote'); if (!p) { p = document.createElement('p'); p.id = 'realnote'; p.className = 'note'; $('tb').closest('table').before(p); } p.textContent = t; };
+window.loadReal = async () => {
+  if (!window.webkit || !window.webkit.messageHandlers) return;
+  let d;
+  try { d = await (await fetch('real.json')).json(); } catch (e) { return; }
+  window.__person = d.name || '';
+  realFilling = true;
+  for (const {key, box} of realBoxes()) { box.value = d.real && d.real[key] != null ? d.real[key] : ''; box.disabled = !window.__person; box.dispatchEvent(new Event('input', {bubbles: true})); }
+  realFilling = false;
+  realNote(window.__person ? `มือของ ${window.__person}: กรอกขนาดที่วัดจริงในช่อง "วัดเอง" ครั้งเดียว แอปเก็บไว้ใช้กับทุกสแกนของคนนี้` : 'ยังไม่ได้ใส่ชื่อเจ้าของมือ: แตะรูปคนมุมขวาบนก่อน แล้วค่อยกรอกขนาดที่วัดจริง');
+};
+$('tb').addEventListener('input', () => {
+  if (realFilling || !window.__person) return;
+  const values = {}, bad = [];
+  for (const {key, label, box} of realBoxes()) {
+    if (box.value.trim() === '') continue;
+    const x = Number(box.value), [lo, hi] = MANUAL_LIMITS[key] || [5, 150];
+    if (x >= lo && x <= hi) values[key] = x; else bad.push(`${label} ${box.value}`);
+  }
+  native({type: 'real', values});
+  realNote(bad.length ? `ยังไม่เก็บ ${bad.join(', ')}: ค่านี้เป็นไปไม่ได้ กรอกเป็นมิลลิเมตร (18.5 ซม. = 185)` : `เก็บค่าของ ${window.__person} แล้ว`);
+});
 const fail = err => { say('ผิดพลาด: ' + (err && err.message ? err.message : err), 0); window.__error = String(err && err.stack || err); native({type: 'error', text: String(err && err.message || err)}); };
 // (other names than the window's: in a plain page a function declared here is itself window.runScan)
 window.runScan = base => scanFromFolder(base).catch(fail);

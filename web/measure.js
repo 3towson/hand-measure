@@ -134,6 +134,9 @@ function colourFit(c, groups, shade) {
 
 // ------------------------------------------------------------------ per frame measurement
 const FH = {index: 8, middle: 8, ring: 7.5, little: 6.5, thumb: 9};   // height of each finger's centre line above the table (mm)
+// The shape of a finger (alongFinger, fingerShape): a width every SHAPE_STEP mm from the tip, and where the creases of
+// the end joint and the middle joint are looked for, as shares of the finger from the tip to the knuckle.
+const SHAPE_STEP = 5, CREASE_AT = [[0.17, 0.38], [0.42, 0.62]];
 // Without LiDAR: height of the palm-side wrist crease above the table (the back of the hand). LiDAR read 42 mm (median
 // of 69 frames, quartiles 41.5-42.9) on the owner's 14 latest scans; with LiDAR's 35 mm fallback a card frame came out
 // 1.3 mm long. From one hand: wrists of other sizes will be off by a few mm, about 0.2 mm of hand length per mm.
@@ -388,6 +391,59 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     return path.slice(1).reduce((t, p, i) => t + len2(v2(path[i], p)), 0);
   }
 
+  // One finger along its own middle, for its shape (fingerShape below): the width every SHAPE_STEP mm from the tip and,
+  // palm up, how far from the tip the creases of its two joints are. The tracked points are not used for the joints:
+  // on 7 real scans they lie 4-5 mm nearer the palm than the creases (1 to 11), and up to 6 mm to one side of the finger.
+  function alongFinger(base, end, hm) {
+    const u = unit2(v2(base, end)), pr = [-u[1], u[0]], mm = dist3(to3d(base, hm, K, pl), to3d(end, hm, K, pl)), mmpx = mm / len2(v2(base, end));
+    const on = (d, o) => [end[0] - u[0] * d / mmpx + pr[0] * o, end[1] - u[1] * d / mmpx + pr[1] * o];   // d mm from the tip, o px to the side
+    const cuts = [];
+    for (let d = SHAPE_STEP; d < 0.8 * mm; d += SHAPE_STEP) for (const o of [0, 0.25, -0.25, 0.45, -0.45]) {
+      const q = on(d, o * fw);
+      if (inMask(q[0], q[1]) !== 1) continue;                  // beside the finger: start from another point across it
+      const a = edge(q, pr, fw * 1.6), b = edge(q, [-pr[0], -pr[1]], fw * 1.6);
+      if (a == null || b == null || a + b > 1.9 * fw) continue;
+      cuts.push({d, o: o * fw + (a - b) / 2, e1: [q[0] + pr[0] * a, q[1] + pr[1] * a], e2: [q[0] - pr[0] * b, q[1] - pr[1] * b]});
+      break;
+    }
+    if (cuts.length < 6) return null;
+    // the middle line: a gentle curve (quadratic) through the middles of the cuts, without the cuts far off it
+    const fit = c => {
+      const A = [0, 1, 2].map(i => [0, 1, 2, 3].map(j => c.reduce((t, q) => t + (q.d / mm) ** i * (j < 3 ? (q.d / mm) ** j : q.o), 0)));
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (i !== j) { const k = A[j][i] / A[i][i]; for (let l = i; l < 4; l++) A[j][l] -= k * A[i][l]; }
+      return A.map((r, i) => r[3] / r[i]);
+    };
+    const off = (c, d) => c[0] + c[1] * d / mm + c[2] * (d / mm) ** 2;
+    let c = fit(cuts);
+    const res = cuts.map(q => Math.abs(q.o - off(c, q.d))), lim = 4 * (median(res) + 0.3), good = cuts.filter((q, i) => res[i] < lim);
+    if (good.length < 6) return null;
+    c = fit(good);
+    const widths = good.map(q => {
+      const slope = (c[1] + 2 * c[2] * q.d / mm) / mm * mmpx;  // the cut is square to the straight axis, not to the curve
+      return [q.d, dist3(to3d(q.e1, hm, K, pl), to3d(q.e2, hm, K, pl)) * obliqueCos(lerp2(q.e1, q.e2, 0.5), u, hm, K, pl) / Math.hypot(1, slope)];
+    });
+    if (!up) return {widths, creases: null};
+    // lightness along the middle line; a crease is a dark line across the finger, and the middle joint often has two
+    // side by side, so its place is the centre of the darkness around the darkest spot
+    const half = 0.28 * median(widths.map(w => w[1])), prof = [], dt = 0.5;
+    for (let d = 0; d <= 0.75 * mm; d += dt) {
+      let t = 0, n = 0;
+      for (let q = -half; q <= half; q += 1) { const p = on(d, off(c, d) + q / mmpx); if (inMask(p[0], p[1]) === 1) { t += labAt(p[0], p[1])[0]; n++; } }
+      prof.push(n >= half ? t / n : NaN);
+    }
+    const mean = (i, r) => { let t = 0, n = 0; for (let k = Math.max(0, i - r); k <= Math.min(prof.length - 1, i + r); k++) if (!isNaN(prof[k])) { t += prof[k]; n++; } return n ? t / n : NaN; };
+    const dark = prof.map((v, i) => Math.max(0, mean(i, 14) - v) || 0);
+    const creases = CREASE_AT.map(([lo, hi]) => {
+      let at = -1, most = 0;
+      for (let i = Math.ceil(lo * mm / dt); i <= hi * mm / dt; i++) { let t = 0; for (let k = -6; k <= 6; k++) t += dark[i + k] || 0; if (t > most) { most = t; at = i; } }
+      if (at < 0 || Math.max(...dark.slice(at - 6, at + 7)) < 1) return null;
+      let t = 0, n = 0; for (let k = at - 6; k <= at + 6; k++) { t += (dark[k] || 0) * k; n += dark[k] || 0; }
+      const d = t / n * dt, o = off(c, d), side = 1.6 * half / mmpx;
+      return {d, e1: on(d, o - side), e2: on(d, o + side)};
+    });
+    return {widths, creases};
+  }
+
   const m = {}, lines = [];
   const palmPoly = [0, 5, 9, 13, 17].map(i => lm[i]);
   const palmPts = [cen];
@@ -429,10 +485,12 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     const ft = fingertip(chain, hm);
     if (ft == null) m[f + '_length'] = null;
     else {
+      (m._nail = m._nail || {})[f] = ft.nail;
       // finger length: the joints, then how far the outline reaches beyond the tracked tip along the finger axis
       const last = chain[chain.length - 1], a = [last[0] + ft.u[0] * ft.ext, last[1] + ft.u[1] * ft.ext];
       m[f + '_length'] = L + Math.sign(ft.ext) * dist3(to3d(a, hm, K, pl), P[P.length - 1]);
       if (f === 'middle') midTip = ft.pt;
+      if (f !== 'thumb') (m._along = m._along || {})[f] = alongFinger(b0, ft.pt, hm);
     }
   }
   if (midTip) {
@@ -652,11 +710,48 @@ function combineRounds(sums) {
   out._down = sums[0]._down;
   return out;
 }
+// The shape of the four fingers for the 3D hand (backlog E4-05), next to the summary as window.__result.shape: per
+// finger its length (knuckle to tip), its three segments [proximal, middle, distal] adding up to that length, and the
+// width every SHAPE_STEP mm from the tip ([[mm from the tip, width], ...]). `from` says where the length and the
+// segments come from: 'scan' (measured) or 'estimate' (usual proportions), so nothing estimated passes for measured.
+// The joints come from the creases on the palm side, not from the tracked points (see alongFinger). A crease lies a
+// little nearer the palm than the joint under it. X-rays of 53 hands (Bugbee & Botte 1993, abstract): 2-3 mm at the
+// middle joint, 7-8 mm at the end joint. The first is used as it is. With the second, end segments come out shorter
+// than the bones in them, and usual bone lengths point to about 3 mm on three of the hands scanned so far, so 5 mm is a
+// compromise: the end joint may be off by about 3 mm until it is checked on a bent finger.
+const JOINT_PAST_CREASE = [5, 2.5];                            // [end joint, middle joint], mm towards the tip
+// Usual proportions for what was not measured: finger length / hand length (set to fit the four hands scanned so far,
+// within about 5 mm), then the segments' shares of the finger, from mean bone lengths plus the soft tip (Buryanov &
+// Kotiuk 2010, 66 adults, X-ray). That paper could not be opened on 2026-12-23: check the shares against it before
+// quoting them. An open X-ray study of 353 adult hands gives index and middle proportions within about 6% of these.
+const USUAL = {index: [0.45, 0.486, 0.274, 0.240], middle: [0.51, 0.483, 0.285, 0.232], ring: [0.46, 0.469, 0.291, 0.240], little: [0.36, 0.464, 0.257, 0.279]};
+function fingerShape(results, sum) {
+  const out = {}, need = Math.max(3, 0.4 * results.length);
+  for (const [f, [share, ...segs]] of Object.entries(USUAL)) {
+    const L = sum[f + '_length'], length = L ? L.median : sum.hand_length ? share * sum.hand_length.median : null;
+    if (length == null) { out[f] = null; continue; }
+    const along = results.map(r => r.m._along && r.m._along[f]).filter(Boolean);
+    const [end, mid] = [0, 1].map(i => {                       // crease to tip: the median frame, if enough frames see it
+      const v = along.map(a => a.creases && a.creases[i]).filter(Boolean).map(c => c.d);
+      return v.length >= need ? median(v) - JOINT_PAST_CREASE[i] : null;
+    });
+    // Fingers held together can hide a crease, and the dark gap beside them is then taken for one: a middle segment more
+    // than a third off its usual share of the finger is not believed (0.87-1.28 of it on 240 fingers of real scans).
+    const odd = (mid - end) / length / segs[1], seen = L && end != null && mid != null && odd > 0.65 && odd < 1.35;
+    const at = {};
+    for (const a of along) for (const [d, w] of a.widths) (at[d] = at[d] || []).push(w);
+    out[f] = {length, seg: seen ? [length - mid, mid - end, end] : segs.map(x => x * length),
+      widths: Object.keys(at).map(Number).sort((a, b) => a - b).filter(d => at[d].length >= need).map(d => [d, median(at[d])]),
+      from: {length: L ? 'scan' : 'estimate', seg: seen ? 'scan' : 'estimate'}};
+  }
+  return out;
+}
 // Hand values typed in by the user, for anyone without LiDAR or the printed mat (backlog E1-04): hand length and hand
 // width only, the two values that matter most. The summary has the same shape as summarize's, so whatever reads a scan
 // result (the 3D hand, the fit score) reads this one too; every other value is null, as on a scan that could not
-// measure it. The limits are wide on purpose: they catch typing errors (centimetres for millimetres, swapped boxes),
-// not unusual hands; adult hands are roughly 160-210 mm long and 70-100 mm wide at the knuckles.
+// measure it, and the fingers' shape is estimated from the hand length (fingerShape). The limits are wide on purpose:
+// they catch typing errors (centimetres for millimetres, swapped boxes), not unusual hands; adult hands are
+// roughly 160-210 mm long and 70-100 mm wide at the knuckles.
 const MANUAL_LIMITS = {hand_length: [120, 250], hand_width: [50, 130]};
 function manualHand(input) {
   const errors = {}, vals = {};
@@ -675,7 +770,7 @@ function manualHand(input) {
   if (Object.keys(errors).length) return {errors};
   const summary = {};
   for (const [k] of METRICS) summary[k] = k in vals ? {median: vals[k], p25: vals[k], p75: vals[k], n: 1, manual: true} : null;
-  return {summary};
+  return {summary, shape: fingerShape([], summary)};
 }
 function renderTable(sum) {
   let html = '', g = 0;
@@ -699,6 +794,13 @@ function renderTable(sum) {
     });
   }
 }
+function renderShape(shape) {
+  const mark = (x, from) => from === 'scan' ? x.toFixed(1) : `<span class="est">~${x.toFixed(1)}</span>`;
+  const rows = Object.entries(shape).filter(([, s]) => s);
+  $('segTb').innerHTML = rows.map(([f, s]) => `<tr><td>${esc(TH[f])}</td>${s.seg.map(x => `<td class="v">${mark(x, s.from.seg)}</td>`).join('')}<td class="v">${mark(s.length, s.from.length)}</td></tr>`).join('');
+  const guessed = rows.filter(([, s]) => s.from.seg !== 'scan').map(([f]) => TH[f]);
+  $('segNote').textContent = guessed.length ? `~ = ค่าประมาณจากสัดส่วนมือทั่วไป ไม่ได้วัดจากมือนี้ (${guessed.join(', ')}: มองไม่เห็นรอยพับข้อนิ้วพอ)` : 'วัดจากรอยพับข้อนิ้วด้านฝ่ามือ (เส้นฟ้าในภาพ) แล้วเลื่อนไปที่ข้อกระดูกด้วยระยะเฉลี่ยของคนทั่วไป';
+}
 function drawBest(best, W, H) {
   const lm = best.lm;
   let x0 = Math.min(...lm.map(p => p[0])), x1 = Math.max(...lm.map(p => p[0])), y0 = Math.min(...lm.map(p => p[1])), y1 = Math.max(...lm.map(p => p[1]));
@@ -719,6 +821,8 @@ function drawBest(best, W, H) {
   g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2;
   for (const id of Object.values(FINGERS)) { g.beginPath(); [0, ...id].forEach((i, k) => { const p = T(lm[i]); k ? g.lineTo(...p) : g.moveTo(...p); }); g.stroke(); }
   g.fillStyle = '#ff4136'; for (const p of lm) { const q = T(p); g.beginPath(); g.arc(q[0], q[1], 4, 0, 7); g.fill(); }
+  g.strokeStyle = '#00d5ff'; g.lineWidth = 3;                  // the finger creases the segments are measured from
+  for (const a of Object.values(best.m._along || {})) for (const c of (a && a.creases) || []) if (c) { g.beginPath(); g.moveTo(...T(c.e1)); g.lineTo(...T(c.e2)); g.stroke(); }
   const fs = Math.max(14, cv.width / 42), cen = T([0, 5, 9, 13, 17].reduce((s, i) => [s[0] + lm[i][0] / 5, s[1] + lm[i][1] / 5], [0, 0]));
   g.font = `600 ${fs}px "IBM Plex Mono", monospace`;
   for (const [a, b, label] of best.lines) {

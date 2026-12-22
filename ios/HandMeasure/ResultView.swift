@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 import UIKit
 
-/// Serves the bundled engine page and the files of one scan under hm://local/.
+/// Serves the bundled engine page, the files of one scan and whose hand it is (real.json) under hm://local/.
 final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     let scanDir: URL
     init(scanDir: URL) { self.scanDir = scanDir }
@@ -10,6 +10,12 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url else { return }
         let path = url.path
+        if path == "/real.json" {
+            let person = People.name(of: scanDir)
+            let about: [String: Any] = ["name": person, "real": People.real(person)]
+            reply(task, url, (try? JSONSerialization.data(withJSONObject: about)) ?? Data("{}".utf8), "application/json")
+            return
+        }
         var file: URL?
         if path == "/engine.html" {
             file = Bundle.main.url(forResource: "engine", withExtension: "html")
@@ -29,6 +35,10 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
         case "jpg", "jpeg": mime = "image/jpeg"
         default: mime = "application/octet-stream"
         }
+        reply(task, url, data, mime)
+    }
+
+    private func reply(_ task: WKURLSchemeTask, _ url: URL, _ data: Data, _ mime: String) {
         let headers = ["Content-Type": mime, "Content-Length": "\(data.count)", "Cache-Control": "no-store"]
         if let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers) {
             task.didReceive(resp)
@@ -40,9 +50,10 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }
 
-/// Messages from the engine page: copy text, save the result.
+/// Messages from the engine page: copy text, save the result, keep the real sizes typed into the table.
 final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     let scanDir: URL
+    weak var web: WKWebView?
     var onStatus: (String) -> Void = { _ in }
     init(scanDir: URL) { self.scanDir = scanDir }
 
@@ -54,7 +65,11 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
             UIPasteboard.general.string = text
         case "result":
             try? text.write(to: scanDir.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
+            People.writeCSV()
             onStatus("done")
+        case "real":
+            let typed = body["values"] as? [String: Any] ?? [:]
+            People.setReal(typed.compactMapValues { ($0 as? NSNumber)?.doubleValue }, for: People.name(of: scanDir))
         case "error":
             onStatus("error: " + text)
         default:
@@ -77,6 +92,7 @@ struct EngineWebView: UIViewRepresentable {
         config.userContentController.add(bridge, name: "hm")
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = bridge
+        bridge.web = web
         web.isOpaque = false
         if let url = URL(string: "hm://local/engine.html") { web.load(URLRequest(url: url)) }
         return web
@@ -102,6 +118,9 @@ struct ResultView: View {
     @StateObject private var holder = BridgeHolder()
     @State private var shareURL: URL?
     @State private var zipping = false
+    @State private var person = ""
+    @State private var typed = ""
+    @State private var naming = false
 
     final class BridgeHolder: ObservableObject {
         var bridge: EngineBridge?
@@ -116,9 +135,29 @@ struct ResultView: View {
     var body: some View {
         EngineWebView(scanDir: scanURL, bridge: holder.get(scanURL))
             .ignoresSafeArea(edges: .bottom)
-            .navigationTitle("ผลวัดมือ")
+            .navigationTitle(person.isEmpty ? "ผลวัดมือ" : "มือของ \(person)")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { person = People.name(of: scanURL) }
+            .alert("มือของใคร", isPresented: $naming) {
+                TextField("ชื่อเล่นหรือรหัส", text: $typed)
+                Button("บันทึก") {
+                    People.setName(typed, of: scanURL)
+                    person = People.name(of: scanURL)
+                    holder.bridge?.web?.evaluateJavaScript("window.loadReal && window.loadReal()", completionHandler: nil)
+                }
+                Button("ยกเลิก", role: .cancel) {}
+            } message: {
+                Text("ค่าที่วัดจริงเก็บแยกตามชื่อ ใช้ชื่อเดิมกับมือเดิมทุกครั้ง")
+            }
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        typed = person
+                        naming = true
+                    } label: {
+                        Label(person.isEmpty ? "ใส่ชื่อ" : "แก้ชื่อ", systemImage: "person.crop.circle")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         zipping = true

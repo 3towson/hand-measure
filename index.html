@@ -64,7 +64,7 @@
 <section id="out">
 <div class="res">
 <div class="shot"><canvas id="cv" width="10" height="10" aria-label="เฟรมที่ดีที่สุดพร้อมเส้นวัด"></canvas>
-<p class="cap">สีเขียว = พื้นที่ที่คิดว่าเป็นมือ · เส้นเหลือง = ตำแหน่งที่วัด</p></div>
+<p class="cap">สีเขียว = พื้นที่ที่คิดว่าเป็นมือ · เส้นเหลือง = ตำแหน่งที่วัด · เส้นฟ้า = รอยพับข้อนิ้ว</p></div>
 <div><div class="shot"><canvas id="hv" width="10" height="10" aria-label="ความสูงเหนือโต๊ะจาก LiDAR"></canvas>
 <p class="cap">ความสูงเหนือโต๊ะจาก LiDAR: น้ำเงิน 0 มม. → แดง 30 มม. (ภาพนี้หยาบ ใช้หาพื้นโต๊ะและความหนาฝ่ามือเท่านั้น ความหนานิ้วคิดจากขอบนิ้วหลายมุม)</p></div>
 <p class="meta" id="meta"></p>
@@ -74,6 +74,10 @@
 <div class="step" style="padding:10px 14px">
 <table class="stack"><thead><tr><th>ค่าที่วัด</th><th class="v">ได้ (มม.)</th><th class="v rng">ช่วงกลาง 50%</th><th class="v n">เฟรม</th><th>วัดเอง</th><th class="v">คลาด</th></tr></thead><tbody id="tb"></tbody></table>
 <p class="note">ใส่ค่าที่วัดด้วยสายวัดหรือเวอร์เนียในช่อง "วัดเอง" เพื่อดูความคลาด: <span class="good">≤ 2 มม.</span> · <span class="mid">≤ 5 มม.</span> · <span class="bad">&gt; 5 มม.</span></p>
+</div>
+<div class="step" style="padding:10px 14px">
+<table><thead><tr><th>ความยาวท่อนนิ้ว (มม.)</th><th class="v">โคน</th><th class="v">กลาง</th><th class="v">ปลาย</th><th class="v">รวม</th></tr></thead><tbody id="segTb"></tbody></table>
+<p class="note" id="segNote"></p>
 </div>
 <div class="step note">
 <b>อ่านผลอย่างไร</b><br>

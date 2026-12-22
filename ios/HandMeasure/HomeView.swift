@@ -5,11 +5,14 @@ struct HomeView: View {
     @AppStorage("palmUp") private var palmUp = true
     @State private var showScan = false
     @State private var scans: [URL] = []
+    @AppStorage("person") private var person = ""          // whose hand the next scan shows (ScanModel.finish saves it)
+    @State private var known: [String] = []
     private let supported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
 
     var body: some View {
         NavigationStack {
             List {
+                whose
                 Section {
                     Picker("วางมือแบบ", selection: $palmUp) {
                         Text("หงายมือ").tag(true)
@@ -19,10 +22,10 @@ struct HomeView: View {
                     Button {
                         showScan = true
                     } label: {
-                        Label("เริ่มสแกนมือ", systemImage: "hand.raised.fingers.spread")
+                        Label(name.isEmpty ? "ใส่ชื่อเจ้าของมือก่อน" : "สแกนมือของ \(name)", systemImage: "hand.raised.fingers.spread")
                             .font(.headline)
                     }
-                    .disabled(!supported)
+                    .disabled(!supported || name.isEmpty)
                 } footer: {
                     if !supported {
                         Text("เครื่องนี้ไม่มี LiDAR ต้องใช้ iPhone รุ่น Pro (12 Pro ขึ้นไป)")
@@ -48,6 +51,11 @@ struct HomeView: View {
                 }
 
                 Section("การสแกนที่บันทึกไว้") {
+                    NavigationLink {
+                        ErrorsView()
+                    } label: {
+                        Label("สรุปความคลาดเคลื่อน", systemImage: "ruler")
+                    }
                     if scans.isEmpty {
                         Text("ยังไม่มี").foregroundStyle(.secondary)
                     }
@@ -64,6 +72,7 @@ struct HomeView: View {
                     }
                     .onDelete { idx in
                         for i in idx { try? FileManager.default.removeItem(at: scans[i]) }
+                        People.writeCSV()
                         reload()
                     }
                 }
@@ -81,7 +90,33 @@ struct HomeView: View {
         }
     }
 
+    private var name: String { People.clean(person) }
+
+    private var whose: some View {
+        Section {
+            HStack {
+                TextField("ชื่อเล่นหรือรหัส เช่น P01", text: $person)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                if !known.isEmpty {
+                    Menu {
+                        ForEach(known, id: \.self) { n in
+                            Button(n) { person = n }
+                        }
+                    } label: {
+                        Label("เลือกชื่อเดิม", systemImage: "person.2")
+                    }
+                }
+            }
+        } header: {
+            Text("มือของใคร")
+        } footer: {
+            Text("เปลี่ยนชื่อทุกครั้งที่เปลี่ยนคน · ขออนุญาตเจ้าของมือก่อนสแกน ภาพและชื่อเก็บไว้ในเครื่องนี้เท่านั้น")
+        }
+    }
+
     private func reload() {
         scans = ScanStore.list()
+        known = People.known()
     }
 }

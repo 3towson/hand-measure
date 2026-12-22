@@ -18,14 +18,26 @@ enum ScanStore {
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
-    /// First line of the saved result ("hand_length\tความยาวมือ\t182.1") turned into a short label.
-    static func summary(of dir: URL) -> String? {
-        guard let text = try? String(contentsOf: dir.appendingPathComponent("result.txt"), encoding: .utf8) else { return nil }
+    /// The values of the saved result, one per line ("hand_length\tความยาวมือ\t182.1"); those not measured are left out.
+    static func values(of dir: URL) -> [(key: String, mm: Double)] {
+        guard let text = try? String(contentsOf: dir.appendingPathComponent("result.txt"), encoding: .utf8) else { return [] }
+        var out: [(key: String, mm: Double)] = []
         for line in text.split(separator: "\n") {
             let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
-            if parts.count >= 3, parts[0] == "hand_length", !parts[2].isEmpty { return "ความยาวมือ \(parts[2]) มม." }
+            if parts.count >= 3, let mm = Double(parts[2]) { out.append((key: String(parts[0]), mm: mm)) }
         }
-        return nil
+        return out
+    }
+
+    /// Whose hand, its length and how far off it is, for the list of scans.
+    static func summary(of dir: URL) -> String? {
+        let person = People.name(of: dir)
+        var parts: [String] = person.isEmpty ? [] : [person]
+        if let length = values(of: dir).first(where: { $0.key == "hand_length" }) {
+            parts.append(String(format: "ความยาวมือ %.1f มม.", length.mm))
+            if let real = People.real(person)["hand_length"] { parts.append(String(format: "คลาด %+.1f", length.mm - real)) }
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// Zip a scan folder (the system makes the archive) so it can be shared.
