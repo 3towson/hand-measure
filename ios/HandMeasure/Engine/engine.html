@@ -1392,8 +1392,9 @@ const SPREAD_REF = 25, SPREAD_K = 0.10;
 
 // ------------------------------------------------------------------ hand or table, by colour
 // A sample of Lab colours as up to k groups (k-means, started evenly along the lightness), each with its middle m and
-// spread v; groups with under 3% of the samples are left out. One group for the hand and one for the table was not enough: on wood, cloth or a table close to skin the
-// red fingers or the bright ball of the thumb went to the table (2026-12-22).
+// spread v; groups with under 3% of the samples are left out. One group for the hand and one for the table was not
+// enough: on wood, cloth or a table close to skin the red fingers or the bright ball of the thumb went to the table
+// (2026-12-22).
 function colourGroups(px, k) {
   const byL = [...px].sort((a, b) => a[0] - b[0]);
   let mid = Array.from({length: k}, (_, i) => byL[Math.floor((i + 0.5) * px.length / k)]), groups = [];
@@ -1404,13 +1405,15 @@ function colourGroups(px, k) {
   }
   return groups.filter(g => g.length >= 0.03 * px.length).map(g => {
     const m = [0, 1, 2].map(i => median(g.map(c => c[i]))), v = [0, 1, 2].map(i => Math.max(9, median(g.map(c => (c[i] - m[i]) ** 2)) * 2.2));
-    return {px: g, m, v, size: Math.log(v[0] * v[1] * v[2]), len: (m[0] + 16) ** 2 / v[0] + m[1] ** 2 / v[1] + m[2] ** 2 / v[2]};
+    return {share: g.length / px.length, m, v, size: Math.log(v[0] * v[1] * v[2]), len: (m[0] + 16) ** 2 / v[0] + m[1] ** 2 / v[1] + m[2] ** 2 / v[2]};
   });
 }
 // How badly colour c fits the groups (lower is better). With `shade`, a group's own colour in shadow fits too: less light
 // moves a colour along the straight line to black, which in Lab is (-16, 0, 0), so c is compared with the nearest point
 // of that line, down to `shade` of the way (0.45 is about a tenth of the light), for a small price. Without this the shadow
 // beside the hand on a light table was taken for skin: hand width 6 mm too wide on average (2026-12-22, painted tables).
+// Light coming back from the hand makes a real shadow yellower (b 5 -> 14 on rough plaster) but hardly redder (a 1 -> 4,
+// shaded skin has 18), so only b may drift; letting a drift too cut the shaded side off the fingers.
 function colourFit(c, groups, shade) {
   const L = c[0] + 16, a = c[1], b = c[2];                     // plain numbers: this runs for every pixel of the picture
   let best = Infinity;
@@ -1419,7 +1422,8 @@ function colourFit(c, groups, shade) {
     let g = 1;
     if (shade) { g = (L * mL / v[0] + a * m[1] / v[1] + b * m[2] / v[2]) / q.len; g = g > 1 ? 1 : g < shade ? shade : g; }
     const dL = L - g * mL, da = a - g * m[1], db = b - g * m[2];
-    const d = dL * dL / v[0] + da * da / v[1] + db * db / v[2] + q.size + 2 * Math.min(1, (1 - g) / 0.1);
+    const vb = v[2] + 225 * (1 - g) * (1 - g);                 // the deeper the shadow, the yellower it may be
+    const d = dL * dL / v[0] + da * da / v[1] + db * db / vb + q.size + (g < 1 ? Math.log(vb / v[2]) : 0) + 2 * Math.min(1, (1 - g) / 0.1);
     if (d < best) best = d;
   }
   return best;
@@ -1493,28 +1497,20 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   const segs = [];
   for (const [f, id] of Object.entries(FINGERS)) { const ch = f === 'thumb' ? id : id; for (let k = 0; k < ch.length - 1; k++) segs.push([lm[ch[k]], lm[ch[k + 1]]]); }
   for (const i of [5, 9, 13, 17, 1]) segs.push([lm[0], lm[i]]);
-  const nearestBone = p => {                                   // d: distance (px), bone: which, side: how far to its left or right (px)
-    let r = {d: 1e9};
-    segs.forEach(([a, b], bone) => {
-      const ab = v2(a, b), ap = v2(a, p), l2 = (ab[0] ** 2 + ab[1] ** 2) || 1, t = Math.max(0, Math.min(1, (ab[0] * ap[0] + ab[1] * ap[1]) / l2)), d = Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t);
-      if (d < r.d) r = {d, bone, side: (ab[0] * ap[1] - ab[1] * ap[0]) / Math.sqrt(l2)};
-    });
-    return r;
-  };
+  const distSeg = (p) => { let m = 1e9; for (const [a, b] of segs) { const ab = v2(a, b), ap = v2(a, p), t = Math.max(0, Math.min(1, (ab[0] * ap[0] + ab[1] * ap[1]) / ((ab[0] ** 2 + ab[1] ** 2) || 1))); m = Math.min(m, Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t)); } return m; };
   const skin = [], bg = [];
   for (let k = 0; k < 4000; k++) {
-    const x = (Math.random() * mw) | 0, y = (Math.random() * mh) | 0, X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, {d, bone, side} = nearestBone([X, Y]), c = lab.subarray((y * mw + x) * 3, (y * mw + x) * 3 + 3);
+    const x = (Math.random() * mw) | 0, y = (Math.random() * mh) | 0, X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, d = distSeg([X, Y]), c = lab.subarray((y * mw + x) * 3, (y * mw + x) * 3 + 3);
     if (ex && inPoly([X, Y], ex)) continue;
-    if (d < 0.18 * fw) skin.push([...c, bone, side / (0.18 * fw)]); else if (d > 1.3 * fw && hAt(X, Y) < 1.5 && beyondWrist([X, Y])) bg.push([...c]);
+    if (d < 0.18 * fw) skin.push([...c]); else if (d > 1.3 * fw && hAt(X, Y) < 1.5 && beyondWrist([X, Y])) bg.push([...c]);
   }
   if (skin.length < 30 || bg.length < 30) return {reject: 'แยกมือจากพื้นหลังไม่ได้'};
-  const tables = colourGroups(bg, 4), skinGroups = colourGroups(skin, 3).sort((a, b) => b.px.length - a.px.length), main = skinGroups.slice(0, 1);
-  // The tracked points can lie at the edge of the fingers, so some "skin" samples are table. As a skin group of their own
-  // they gave the table beside the hand to the hand (width up to 13 mm too large). Such a group is nearer to the table's
-  // colours than to the main skin colour, and it lies on one side of the bones (0.5-0.7 on real frames; red fingertips on
-  // a table of nearly their colour lie on both sides, under 0.4, and are kept).
-  const oneSided = g => { const by = {}; for (const c of g.px) by[c[3]] = (by[c[3]] || 0) + c[4]; return Object.values(by).reduce((t, x) => t + Math.abs(x), 0) / g.px.length; };
-  const skins = skinGroups.filter(g => g === main[0] || oneSided(g) < 0.45 || colourFit(g.m, tables, 0.45) > colourFit(g.m, main));
+  // The tracked points can lie at the edge of the fingers, so some "skin" samples are table: in half of 1231 real frames
+  // they made a skin group of their own, and the table beside the hand went to the hand (width up to 13 mm too large). Such
+  // a group is nearer to the table's colours than to the main skin colour and small, 3-12% of the samples; real skin that
+  // near to the table (red fingers on beige or wood) was 18% and more.
+  const tables = colourGroups(bg, 4), skinGroups = colourGroups(skin, 3), main = [skinGroups.reduce((a, b) => b.share > a.share ? b : a)];
+  const skins = skinGroups.filter(g => g.share >= 0.15 || colourFit(g.m, tables, 0.45) > colourFit(g.m, main));
   let mask = new Uint8Array(mw * mh);
   const onCard = ex ? new Uint8Array(mw * mh) : null;          // the card's pixels: not hand, but the hand goes on under it
   for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
