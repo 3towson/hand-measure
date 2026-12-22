@@ -121,7 +121,8 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
     +0.2 (largest 1.4); that day's 10 on firm ground, length -7.7 -> -1.3 (largest 3.0), width (9) +1.6 -> 0.0. Second hand,
     6 scans: length -12.1 -> -5.8 (about 3.7 of that is a long nail if the tape included it: not answered yet), width (4)
     +4.4 -> +2.5. Simulated hands, whose true width is known: mean size of the width error 0.85 -> 0.40.
-  - `fleshEnd`: a long nail counted as finger on a black board and not on a silver laptop; now it never does.
+  - `fleshEnd`: a long nail counted as finger on a black board and not on a silver laptop; now it never does (the code is that of
+    `mos/E4-05-hand-shape`, taken over unchanged).
   - `fingertip`: with the fingers closed the index finger came out 15 too long (the ray ran on into the middle finger).
   - Soft ground (cloth on a bed) is refused with a message: the hand sinks in, the palm reads under 18 thick, and the
     length was 5.5 shorter than the same hand's on firm ground.

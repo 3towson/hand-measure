@@ -145,6 +145,10 @@ const CREASE_H_NO_DEPTH = 42;
 // TAPE_EXTRA is calibrated: what the tape still read more, on average over 49 scans of one hand (relaxed fingers lie a
 // little bent, a tape does not lie quite straight). On a second hand it pointed the same way. It needs more hands.
 const SKIN_EXTRA = 5.1, TAPE_EXTRA = 1.7;
+// A nail reaching at least this far past the flesh (mm) is left out of the finger and hand length (fleshEnd). On 43 real
+// scans of hands without long nails, 4,200 fingertips read -0.1 mm (median) and all but a few in glare under 1 mm; on
+// the scans with long nails 1.3-6 mm.
+const NAIL_MIN = 1;
 // Without LiDAR (depth null), opt.plane gives the table plane instead (the back of the hand, from a card on the palm:
 // web/card.js) and opt.exclude the card's outline, which is neither hand nor background; heights above the table are
 // then the anatomical constants below, and there is no palm thickness.
@@ -329,27 +333,13 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     return {profile, placeAt, crease: {...best, cands: cand.concat(weak).map(at), e1: [pt[0] + pr[0] * 9 / mmpx, pt[1] + pr[1] * 9 / mmpx], e2: [pt[0] - pr[0] * 9 / mmpx, pt[1] - pr[1] * 9 / mmpx]}};
   }
 
-  // Where the flesh ends on a ray that leaves the finger at t: a long nail is pale (a near 0, the finger 18 and more), and
-  // whether it went to the hand or to the table depended on the table (3-4 mm, one hand on two tables, 2026-12-23).
-  // A nail that shows less than 1.2 mm stays.
-  function fleshEnd(q, u, t) {
-    const mmpx = 1 / dist3(to3d(q, FH.middle, K, pl), to3d([q[0] + u[0], q[1] + u[1]], FH.middle, K, pl)), pr = [-u[1], u[0]];
-    const red = d => median([-1.5, -0.75, 0, 0.75, 1.5].map(b => labAt(q[0] + u[0] * d + pr[0] * b * mmpx, q[1] + u[1] * d + pr[1] * b * mmpx)[1]));
-    const inside = []; for (let d = 7; d <= 13; d++) inside.push(red(t - d * mmpx));
-    const half = median(inside) / 2;
-    if (half < 4) return t;                                    // too little colour to tell
-    let end = t;
-    for (let d = 0; d <= 7; d += 0.25) { if (red(t - d * mmpx) >= half) break; end = t - d * mmpx; }
-    return t - end > 1.2 * mmpx && t - end < 6.9 * mmpx ? end : t;
-  }
-
   // The fingertip: the farthest point of the finger's outline along its axis (knuckle → tracked tip). The tracked tip
   // can sit near one side of the finger, and a single ray from it meets the rounded end early: on the owner's scans
   // that made hand length up to about 2 mm short and changed it from scan to scan. So rays are cast across the
   // finger, from half a finger width back inside it, and the one reaching farthest is kept. With the fingers closed
   // rays run on into the longer finger beside it (index 15 mm too long, 2026-12-23). A finger's own end was at most 0.53
   // finger widths past the tracked tip on 1468 frames with the fingers apart, so a ray over 0.6 is left out.
-  function fingertip(chain) {
+  function fingertip(chain, hm) {
     const tip = chain[chain.length - 1], u = unit2(v2(chain[0], tip)), pr = [-u[1], u[0]], back = 0.5 * fw;
     let best = null;
     for (let s = -0.45; s <= 0.45 + 1e-9; s += 0.15) {
@@ -357,12 +347,33 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       if (inMask(q[0], q[1]) !== 1) continue;                  // that ray starts outside this finger
       const t = edge(q, u, 2 * fw);
       if (t == null || t - back > 0.6 * fw) continue;
-      const end = fleshEnd(q, u, t);
-      if (!best || end > best.t) best = {t: end, s};
+      if (!best || t > best.t) best = {t, s};
     }
     if (!best) return null;
+    const at = (s, e) => [tip[0] + pr[0] * s * fw + u[0] * e, tip[1] + pr[1] * s * fw + u[1] * e];
     const ext = best.t - back;                                 // beyond the tracked tip, along the axis
-    return {u, ext, pt: [tip[0] + pr[0] * best.s * fw + u[0] * ext, tip[1] + pr[1] * best.s * fw + u[1] * ext]};
+    const flesh = up ? fleshEnd(at, ext, hm) : null;
+    if (flesh && flesh.nail >= NAIL_MIN) return {u, ext: flesh.ext, pt: at(flesh.s, flesh.ext), nail: flesh.nail};
+    return {u, ext, pt: at(best.s, ext), nail: flesh && flesh.nail};
+  }
+  // A long nail is not finger: with the palm up it sticks out past the flesh and the outline ends at the nail. Nails and
+  // tables are pale where skin is red (a* of Lab), so the flesh ends where the redness has come a third of the way from
+  // the table's to the finger pad's (glare bleaches skin, and a third is still reached there), on the ray along the
+  // finger where that is farthest out. nail = how far the outline reaches past it (mm). A nail painted red or pink
+  // still counts as finger.
+  function fleshEnd(at, ext, hm) {
+    const A = at(0, ext), B = at(0, ext - 20), mmpx = dist3(to3d(A, hm, K, pl), to3d(B, hm, K, pl)) / 20, rays = [];
+    for (let s = -0.6; s <= 0.61; s += 0.15) rays.push({s, red: Array.from({length: 33}, (_, k) => labAt(...at(s, ext - (k / 2 - 2) / mmpx))[1])});   // 2 mm outside to 14 mm inside
+    const pad = pct(rays.flatMap(r => r.red.slice(16)), 85), out = median(rays.flatMap(r => r.red.slice(0, 3))), lim = out + (pad - out) / 3;
+    if (pad - out < 8) return null;                            // a reddish table, or light too poor to tell
+    let best = null;
+    for (const {s, red} of rays) {
+      const k = red.findIndex((v, i) => i + 3 < red.length && [0, 1, 2, 3].every(j => red[i + j] >= lim));
+      if (k < 1) continue;                                     // no flesh on this ray, or another finger beyond the tip
+      const nail = (k - (red[k] - lim) / (red[k] - red[k - 1])) / 2 - 2;
+      if (!best || nail < best.nail) best = {s, nail, ext: ext - nail / mmpx};
+    }
+    return best;
   }
 
   // Length of a tape on the skin from the crease a to the middle fingertip b, L apart along the table. LiDAR's heights
@@ -415,7 +426,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     const chain = (f === 'thumb' ? id.slice(1) : id).map(i => lm[i]);
     const P = chain.map(p => to3d(p, hm, K, pl));
     let L = 0; for (let k = 0; k < P.length - 1; k++) L += dist3(P[k], P[k + 1]);
-    const ft = fingertip(chain);
+    const ft = fingertip(chain, hm);
     if (ft == null) m[f + '_length'] = null;
     else {
       // finger length: the joints, then how far the outline reaches beyond the tracked tip along the finger axis
