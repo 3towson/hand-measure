@@ -89,8 +89,9 @@ function spreadDeg(lm) {
 // and little finger swing out). On the owner's 29 palm-up scans hand width rose 0.10 mm per degree of spread, the same
 // frame by frame (0.094) as scan by scan (0.102): fingers spread 50-57° gave about 3-4 mm more than 25-30°. So hand
 // width is brought to a spread of SPREAD_REF (fingers relaxed, a little apart), which cut the scan-to-scan spread of
-// hand width from 1.34 to 0.81 mm (sd). Only measured on palm-up scans and one hand, inside 15-60°.
-const SPREAD_REF = 25, SPREAD_K = 0.10;
+// hand width from 1.34 to 0.81 mm (sd). Only measured on palm-up scans and one hand. Two scans with the fingers closed
+// (2026-12-23) follow it too: with 0.115 per degree from 0 to 60°, 41 scans of that hand agree within 0.5 mm (sd).
+const SPREAD_REF = 25, SPREAD_K = 0.115;
 
 // ------------------------------------------------------------------ hand or table, by colour
 // A sample of Lab colours as up to k groups (k-means, started evenly along the lightness), each with its middle m and
@@ -137,6 +138,13 @@ const FH = {index: 8, middle: 8, ring: 7.5, little: 6.5, thumb: 9};   // height 
 // of 69 frames, quartiles 41.5-42.9) on the owner's 14 latest scans; with LiDAR's 35 mm fallback a card frame came out
 // 1.3 mm long. From one hand: wrists of other sizes will be off by a few mm, about 0.2 mm of hand length per mm.
 const CREASE_H_NO_DEPTH = 42;
+// A tape laid on the hand follows the skin: down from the wrist crease (about 42 mm above the table) over the palm to the
+// fingertip. That is longer than the distance along the table, which a ruler or a caliper gives. Hand length is the tape's
+// (owner, 2026-12-23); SKIN_EXTRA is the difference where LiDAR cannot show it (median of 39 scans, 4.4-7.2 mm).
+// The scale itself is right: a laptop lid of 253.5 mm measures 254.0 this way, a 420 mm mouse pad 417.1.
+// TAPE_EXTRA is calibrated: what the tape still read more, on average over 49 scans of one hand (relaxed fingers lie a
+// little bent, a tape does not lie quite straight). On a second hand it pointed the same way. It needs more hands.
+const SKIN_EXTRA = 5.1, TAPE_EXTRA = 1.7;
 // Without LiDAR (depth null), opt.plane gives the table plane instead (the back of the hand, from a card on the palm:
 // web/card.js) and opt.exclude the card's outline, which is neither hand nor background; heights above the table are
 // then the anatomical constants below, and there is no palm thickness.
@@ -272,7 +280,8 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // along the hand axis, remove the slow trend, and take the most distal clear valley near the wrist landmark.
   // In dim light the tracker puts its wrist point up in the heel of the palm, 2-3 cm past the crease, so the
   // search reaches 40 mm back toward the forearm; it stops early where the forearm leaves the image or the mask.
-  // Returns {crease, profile}: the crease (null when no valley is clear) and the whole lightness profile for averagedCrease.
+  // Returns {crease, profile, placeAt}: the crease (null when no valley is clear), the whole lightness profile for
+  // averagedCrease, and the image point on that line so many mm from the fingertip.
   function findCrease(tip) {
     const ax = unit2(v2(lm[0], lm[9])), pr = [-ax[1], ax[0]];
     const hw = [];
@@ -311,18 +320,35 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       return {off, pt, P: to3d(pt, hc.length > 6 ? Math.min(60, Math.max(15, median(hc))) : hW, K, pl)};
     };
     // [mm from the middle fingertip, darkness against the skin around it]: a share of the light, so the same in dim light
-    const profile = res.map((v, i) => [flat(spot(i).P, tip), -v / (trend[i] + 16)]);
-    if (!cand.length) return {profile};
+    const spots = res.map((_, i) => spot(i)), profile = res.map((v, i) => [flat(spots[i].P, tip), -v / (trend[i] + 16)]);
+    const placeAt = L => spots[profile.reduce((b, p, i) => Math.abs(p[0] - L) < Math.abs(profile[b][0] - L) ? i : b, 0)].pt;
+    if (!cand.length) return {profile, placeAt};
     const dmax = Math.max(...cand.map(c => c.d)), pick = cand.filter(c => c.d >= 0.5 * dmax).reduce((a, b) => b.i > a.i ? b : a);
     const at = c => ({...spot(c.i), rel: c.d / dmax});
     const best = at(pick), pt = best.pt;
-    return {profile, crease: {...best, cands: cand.concat(weak).map(at), e1: [pt[0] + pr[0] * 9 / mmpx, pt[1] + pr[1] * 9 / mmpx], e2: [pt[0] - pr[0] * 9 / mmpx, pt[1] - pr[1] * 9 / mmpx]}};
+    return {profile, placeAt, crease: {...best, cands: cand.concat(weak).map(at), e1: [pt[0] + pr[0] * 9 / mmpx, pt[1] + pr[1] * 9 / mmpx], e2: [pt[0] - pr[0] * 9 / mmpx, pt[1] - pr[1] * 9 / mmpx]}};
+  }
+
+  // Where the flesh ends on a ray that leaves the finger at t: a long nail is pale (a near 0, the finger 18 and more), and
+  // whether it went to the hand or to the table depended on the table (3-4 mm, one hand on two tables, 2026-12-23).
+  // A nail that shows less than 1.2 mm stays.
+  function fleshEnd(q, u, t) {
+    const mmpx = 1 / dist3(to3d(q, FH.middle, K, pl), to3d([q[0] + u[0], q[1] + u[1]], FH.middle, K, pl)), pr = [-u[1], u[0]];
+    const red = d => median([-1.5, -0.75, 0, 0.75, 1.5].map(b => labAt(q[0] + u[0] * d + pr[0] * b * mmpx, q[1] + u[1] * d + pr[1] * b * mmpx)[1]));
+    const inside = []; for (let d = 7; d <= 13; d++) inside.push(red(t - d * mmpx));
+    const half = median(inside) / 2;
+    if (half < 4) return t;                                    // too little colour to tell
+    let end = t;
+    for (let d = 0; d <= 7; d += 0.25) { if (red(t - d * mmpx) >= half) break; end = t - d * mmpx; }
+    return t - end > 1.2 * mmpx && t - end < 6.9 * mmpx ? end : t;
   }
 
   // The fingertip: the farthest point of the finger's outline along its axis (knuckle → tracked tip). The tracked tip
   // can sit near one side of the finger, and a single ray from it meets the rounded end early: on the owner's scans
   // that made hand length up to about 2 mm short and changed it from scan to scan. So rays are cast across the
-  // finger, from half a finger width back inside it, and the one reaching farthest is kept.
+  // finger, from half a finger width back inside it, and the one reaching farthest is kept. With the fingers closed
+  // rays run on into the longer finger beside it (index 15 mm too long, 2026-12-23). A finger's own end was at most 0.53
+  // finger widths past the tracked tip on 1468 frames with the fingers apart, so a ray over 0.6 is left out.
   function fingertip(chain) {
     const tip = chain[chain.length - 1], u = unit2(v2(chain[0], tip)), pr = [-u[1], u[0]], back = 0.5 * fw;
     let best = null;
@@ -330,11 +356,25 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       const q = [tip[0] + pr[0] * s * fw - u[0] * back, tip[1] + pr[1] * s * fw - u[1] * back];
       if (inMask(q[0], q[1]) !== 1) continue;                  // that ray starts outside this finger
       const t = edge(q, u, 2 * fw);
-      if (t != null && (!best || t > best.t)) best = {t, s};
+      if (t == null || t - back > 0.6 * fw) continue;
+      const end = fleshEnd(q, u, t);
+      if (!best || end > best.t) best = {t: end, s};
     }
     if (!best) return null;
     const ext = best.t - back;                                 // beyond the tracked tip, along the axis
     return {u, ext, pt: [tip[0] + pr[0] * best.s * fw + u[0] * ext, tip[1] + pr[1] * best.s * fw + u[1] * ext]};
+  }
+
+  // Length of a tape on the skin from the crease a to the middle fingertip b, L apart along the table. LiDAR's heights
+  // (smoothed over 18 mm) count up to the middle knuckle; the finger is too thin for LiDAR, so its upper side is taken as
+  // 17 mm above the table at its base, 15 at the next joint, 12 near the end and 8 at the tip.
+  function alongSkin(a, b, L) {
+    const N = 60, at = k => [a[0] + (b[0] - a[0]) * k / N, a[1] + (b[1] - a[1]) * k / N], u = unit2(v2(a, b)), len = len2(v2(a, b));
+    const where = p => L * ((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]) / len, base = where(lm[9]), next = where(lm[10]);
+    const h = Array.from({length: N + 1}, (_, k) => hAt(...at(k))), path = [];
+    for (let k = 0; k <= N && L * k / N <= base; k++) { const v = h.slice(Math.max(0, k - 3), k + 4); path.push([L * k / N, v.reduce((t, x) => t + x, 0) / v.length]); }
+    path.push([(base + next) / 2, 17], [next, 15], [L - 8, 12], [L, 8]);
+    return path.slice(1).reduce((t, p, i) => t + len2(v2(path[i], p)), 0);
   }
 
   const m = {}, lines = [];
@@ -346,7 +386,10 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // are anatomical constants here. Checked 2026-12-19 on 19 palm-up scans (top of the proximal phalanx above the
   // table, where the back of the finger lies on it): scan-to-scan sd 1.8-3.3 mm per finger against 0.3-0.5 mm for
   // the measured widths, and the little finger read thicker than the index: no use as finger thickness.
-  if (hp != null && (hp < 12 || hp > 50)) return {reject: 'มือไม่ได้วางราบบนโต๊ะ'};
+  // On cloth over a bed the hand sinks in: the cloth beside it is higher than what it rests on, the palm read 13 mm thick
+  // instead of 25-35, and hand length came out 5.6 mm short (2026-12-23). No value is better than that one.
+  if (hp != null && hp < 18) return {reject: 'พื้นนุ่มเกินไป มือจมลงไป ให้วางมือบนพื้นแข็ง'};
+  if (hp > 50) return {reject: 'มือไม่ได้วางราบบนโต๊ะ'};
   const tipH = ['index', 'middle', 'ring', 'little'].map(f => hSample([0.65, 0.75, 0.85].map(t => lerp2(lm[FINGERS[f][0]], lm[FINGERS[f][3]], t)), 50)).filter(x => x != null);
   if (tipH.length >= 3 && median(tipH) > 24) return {reject: 'มือไม่ได้วางราบบนโต๊ะ'};
   m.palm_thickness = hp;
@@ -386,8 +429,9 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     m.hand_length = flat(to3d(lm[0], 12, K, pl), Bp);
     let start = lm[0];
     if (up) {
-      const {crease: cr, profile} = findCrease(Bp);
+      const {crease: cr, profile, placeAt} = findCrease(Bp);
       m._crease_profile = profile;
+      if (hasDepth && placeAt) m._skin_extra = L => alongSkin(placeAt(L), midTip, L) - L;       // for a crease L from the tip
       if (cr) {
         m._hl_crease = flat(cr.P, Bp); m._crease_off = cr.off; start = cr.pt;
         m._crease_cands = cr.cands.map(c => ({L: flat(c.P, Bp), rel: c.rel, off: c.off}));
@@ -400,7 +444,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   const d1 = edge(lm[5], dv, fw * 1.5), d2 = edge(lm[17], [-dv[0], -dv[1]], fw * 1.5);
   if (d1 != null && d2 != null) {
     const u = unit2(dv), e1 = [lm[5][0] + u[0] * d1, lm[5][1] + u[1] * d1], e2 = [lm[17][0] - u[0] * d2, lm[17][1] - u[1] * d2];
-    const he = 8;
+    const he = hp == null ? 14 : Math.min(18, Math.max(10, hp / 2));       // the hand's outline is where it is widest: half its height
     let w = dist3(to3d(e1, he, K, pl), to3d(e2, he, K, pl));
     for (const [e, f, b, t] of [[e1, 'index', 5, 6], [e2, 'little', 17, 18]]) {
       const ah = (m[f + '_width'] || 2 * he) / 2, cs = obliqueCos(e, v2(lm[b], lm[t]), he, K, pl);
@@ -408,7 +452,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     }
     m._hw_raw = w;
     m._spread = spreadDeg(lm);
-    if (up) w -= SPREAD_K * (Math.min(60, Math.max(15, m._spread)) - SPREAD_REF);
+    if (up) w -= SPREAD_K * (Math.min(60, m._spread) - SPREAD_REF);
     m.hand_width = w;
     lines.push([e1, e2, 'W ' + w.toFixed(1)]);
   } else m.hand_width = null;
@@ -416,7 +460,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
 }
 
 // ------------------------------------------------------------------ metrics, table, drawing
-const METRICS = [['hand_length', 'ความยาวมือ', 'กลางรอยพับข้อมือถึงปลายนิ้วกลาง ด้านฝ่ามือ'], ['hand_width', 'ความกว้างมือ', 'ขอบด้านนิ้วชี้ถึงขอบด้านนิ้วก้อย ตรงแนวข้อโคนนิ้ว ไม่รวมนิ้วโป้ง ปรับเป็นท่ากางนิ้วเล็กน้อย']];
+const METRICS = [['hand_length', 'ความยาวมือ', 'สายวัดแนบผิวฝ่ามือ จากกลางรอยพับข้อมือถึงปลายเนื้อนิ้วกลาง ไม่รวมเล็บ'], ['hand_width', 'ความกว้างมือ', 'ขอบด้านนิ้วชี้ถึงขอบด้านนิ้วก้อย ตรงแนวข้อโคนนิ้ว ไม่รวมนิ้วโป้ง ปรับเป็นท่ากางนิ้วเล็กน้อย']];
 const GROUPS = [['ทั้งมือ', 0]];
 for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
   GROUPS.push([TH[f], METRICS.length]);
@@ -543,6 +587,11 @@ function summarize(results, up) {
     out._hl_vision = out.hand_length;
     out.hand_length = null;
   }
+  if (out.hand_length) {                                       // the frames were compared along the table; the result is the tape's
+    const L = out.hand_length, extra = lwFrames.map(r => r.m._skin_extra && r.m._skin_extra(L.median)).filter(x => x > 0), e = (extra.length >= 3 ? median(extra) : SKIN_EXTRA) + TAPE_EXTRA;
+    out._hl_flat = L.median;
+    out.hand_length = {median: L.median + e, p25: L.p25 + e, p75: L.p75 + e, n: L.n};
+  }
   out._down = !up;
   out._short = 0;
   out._mv = {};
@@ -584,6 +633,8 @@ function combineRounds(sums) {
   const used = sums.filter(s => s._crease.used);
   out._crease = {found: sums.reduce((a, s) => a + s._crease.found, 0), of: sums.reduce((a, s) => a + s._crease.of, 0)};
   if (used.length) { out._crease.used = true; out._crease.averaged = used.some(s => s._crease.averaged); }
+  const flats = sums.map(s => s._hl_flat).filter((x, i) => x != null && out.hand_length && !out.hand_length.dropped.includes(i));
+  if (flats.length) out._hl_flat = flats.reduce((a, b) => a + b, 0) / flats.length;
   if (!out.hand_length) out._hl_vision = (sums.find(s => s._hl_vision) || {})._hl_vision || null;
   out._short = Math.max(...sums.map(s => s._short || 0));
   out._mv = sums[0]._mv;

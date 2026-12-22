@@ -107,6 +107,26 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
+- Hand length is now what a **tape laid on the skin** reads (owner, 2026-12-23; differences in mm, never the sizes here):
+  - The owner's new tape sizes for two hands were 7-12 longer than the app, and the app's width 1-4 too large. The scale was
+    not it: in the same scans a laptop lid of 253.5 (maker's figure) measured 254.0 (sd 0.4) and a 420 mouse pad 417.1.
+    The app gave the distance **along the table** (what a ruler gives; the owner's older reference was that one), the tape
+    goes down the skin from the wrist, 42 above the table, to the fingertip: about 5 more.
+  - `alongSkin` follows LiDAR's heights over the palm and fixed ones over the finger; `summarize` compares the frames along
+    the table as before and adds the frames' median difference at the end, plus `TAPE_EXTRA` 1.7, a calibration on one hand
+    (49 scans). `summary._hl_flat` keeps the length along the table and the result page names it.
+  - Hand width: the outline is taken at half the hand's height (was 8 mm, the fingers') and corrected for spread from 0° up
+    (was from 15°). No constant was fitted to the tape for it.
+  - Against the new tape, before -> now: owner's 39 older scans, length mean -6.9 -> +0.5 (largest 3.0), width (41) +2.2 ->
+    +0.2 (largest 1.4); that day's 10 on firm ground, length -7.7 -> -1.3 (largest 3.0), width (9) +1.6 -> 0.0. Second hand,
+    6 scans: length -12.1 -> -5.8 (about 3.7 of that is a long nail if the tape included it: not answered yet), width (4)
+    +4.4 -> +2.5. Simulated hands, whose true width is known: mean size of the width error 0.85 -> 0.40.
+  - `fleshEnd`: a long nail counted as finger on a black board and not on a silver laptop; now it never does.
+  - `fingertip`: with the fingers closed the index finger came out 15 too long (the ray ran on into the middle finger).
+  - Soft ground (cloth on a bed) is refused with a message: the hand sinks in, the palm reads under 18 thick, and the
+    length was 5.5 shorter than the same hand's on firm ground.
+  - Open: more hands against a tape, held the same way; the owner started the app's rounds 2 and 3 within a second, so
+    the hand was probably not lifted; finger widths on cream marble (ring still about 2 too wide).
 - Light, table colour and table texture (2026-12-22, `tools/make_degraded.py`; differences in mm, no reference value for width):
   - What went wrong before: `measureFrame` knew one skin and one table colour, so a shadow on a light table, wood, cloth
     or a table near skin colour was taken for hand (width 6 mm too large on a white table with a shadow), and the wrist
