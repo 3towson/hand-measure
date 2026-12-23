@@ -43,6 +43,7 @@ async function scanFromFolder(base) {
 // view) the focal length is taken from the cards when enough of them are seen at an angle.
 async function scanFromFrames(man, file) {
   $('out').style.display = 'none';
+  if (man.kind === 'side') return sideFromFrames(man, file);          // finger thickness from the side (web/side.js)
   const up = man.palmUp !== false, W = man.image.w, H = man.image.h, dw = man.depth ? man.depth.w : 0, dh = man.depth ? man.depth.h : 0;
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d', {willReadFrequently: true});
@@ -145,6 +146,9 @@ async function scanFromFrames(man, file) {
   const perRound = roundNos.length > 1 ? roundNos.map(n => ({round: n, sum: summarize(results.filter(r => roundOf(r.k) === n), up)})) : null;
   const usedFrames = results.filter(r => roundNos.includes(roundOf(r.k)));
   const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(usedFrames, up), shape = fingerShape(usedFrames, sum);
+  // the same person's side recording, kept by the app: measured finger thickness instead of the estimate
+  const side = window.webkit && window.webkit.messageHandlers ? await fetch('thickness.json').then(r => r.json()).catch(() => null) : null;
+  applySide(sum, side);
   renderTable(sum);
   renderShape(shape);
   drawBest(results[0], W, H);
@@ -167,6 +171,7 @@ async function scanFromFrames(man, file) {
       len: (r.lines.find(l => /^Len/.test(l[2])) || []).slice(0, 2).map(p => p.map(v => +v.toFixed(1))),     // crease (or wrist) point, fingertip (px)
       L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off,
       card: r.card && {d: +r.card.d.toFixed(1), tilt: +r.card.tilt.toFixed(1), rms: +r.card.rms.toFixed(2), corners: r.card.corners.map(p => p.map(v => +v.toFixed(2)))}, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
+  if (side) window.__result.shape = addSideShape(window.__result.shape || {}, side);
   $('out').style.display = 'block';
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
   native({type: 'result', text: lastText, meta: $('meta').textContent});

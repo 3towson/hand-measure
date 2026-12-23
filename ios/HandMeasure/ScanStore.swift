@@ -15,13 +15,43 @@ enum ScanStore {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return docs.appendingPathComponent("Scans", isDirectory: true)
     }
+    /// Recordings of the finger-thickness experiment (FingerSideView), kept apart from the scans.
+    static var sideRoot: URL { root.deletingLastPathComponent().appendingPathComponent("SideScans", isDirectory: true) }
 
-    static func list() -> [URL] {
+    static func list(in root: URL = ScanStore.root) -> [URL] {
         let fm = FileManager.default
         guard let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey], options: [.skipsHiddenFiles]) else { return [] }
         return items
             .filter { fm.fileExists(atPath: $0.appendingPathComponent("manifest.json").path) }
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+    /// The finger thickness kept for a person: side.json (written by the engine page) of the side recording with the most
+    /// fingers measured, the newest of them when several have as many.
+    static func side(of person: String) -> Data? {
+        guard !person.isEmpty else { return nil }
+        var best: Data?
+        var most = 0
+        for dir in list(in: sideRoot) where People.name(of: dir) == person {
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent("side.json")),
+                  let side = try? JSONDecoder().decode(SideResult.self, from: data), side.measured.count > most else { continue }
+            best = data
+            most = side.measured.count
+        }
+        return best
+    }
+
+    /// A side recording whose result is missing or older than its frames: the camera screen was closed, or the app was
+    /// stopped, before the engine page had measured the last pose.
+    static func unmeasuredSide() -> URL? {
+        func changed(_ file: URL) -> Date? {
+            (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+        }
+        return list(in: sideRoot).first { dir in
+            guard let frames = changed(dir.appendingPathComponent("manifest.json")) else { return false }
+            guard let result = changed(dir.appendingPathComponent("side.json")) else { return true }
+            return result < frames
+        }
     }
 
     /// The values of the saved result, one per line ("hand_length\tความยาวมือ\t182.1"); those not measured are left out.
@@ -68,6 +98,20 @@ enum ScanStore {
     }
 }
 
+/// What the engine page says about a side recording (summarizeSide in web/side.js), as far as Swift needs it.
+struct SideResult: Decodable {
+    struct Pose: Decodable {
+        let pose: String
+        let set: Int
+        let take: Int
+        let ok: Bool
+        let why: String
+        let mm: Double?        // the finger's size 15 mm from its tip
+    }
+    let poses: [Pose]
+    let measured: [String]     // fingers with a thickness
+}
+
 /// Copies the rows of a single-plane pixel buffer (depth Float32 or confidence UInt8) into tightly packed Data.
 func copyPixels(_ pb: CVPixelBuffer, bytesPerPixel: Int) -> (Data, Int, Int) {
     CVPixelBufferLockBaseAddress(pb, .readOnly)
@@ -93,17 +137,17 @@ final class ScanWriter {
     private(set) var inFlight = 0                       // only touched on the main thread
     private var count = 0
 
-    init() throws {
+    init(root: URL = ScanStore.root) throws {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "en_US_POSIX")
         fmt.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        dir = ScanStore.root.appendingPathComponent(fmt.string(from: Date()), isDirectory: true)
+        dir = root.appendingPathComponent(fmt.string(from: Date()), isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 
-    /// Call on the main thread. Returns false when the frame has no depth.
+    /// Call on the main thread. Returns false when the frame has no depth. extra: more fields for the frame's entry.
     @discardableResult
-    func add(frame: ARFrame, hand: [CGPoint], round: Int) -> Bool {
+    func add(frame: ARFrame, hand: [CGPoint], round: Int, extra: [String: Any] = [:]) -> Bool {
         guard let sd = frame.sceneDepth else { return false }
         let image = frame.capturedImage
         let (depthData, dw, dh) = copyPixels(sd.depthMap, bytesPerPixel: 4)
@@ -133,6 +177,7 @@ final class ScanWriter {
                     try? c.write(to: self.dir.appendingPathComponent("c\(name).bin"))
                     entry["conf"] = "c\(name).bin"
                 }
+                entry.merge(extra) { _, new in new }
                 self.entries.append(entry)
                 self.imageW = w; self.imageH = h; self.depthW = dw; self.depthH = dh
             }
@@ -141,10 +186,11 @@ final class ScanWriter {
         return true
     }
 
-    func finish(palmUp: Bool, skipped: [String: Int], completion: @escaping (URL?) -> Void) {
+    /// Writes manifest.json with the frames saved so far. Can be called again as more frames come.
+    func finish(palmUp: Bool, skipped: [String: Int], extra: [String: Any] = [:], completion: @escaping (URL?) -> Void) {
         queue.async { [weak self] in
             guard let self = self else { return }
-            let manifest: [String: Any] = [
+            var manifest: [String: Any] = [
                 "version": 1,
                 "app": AppVersion.now,
                 "palmUp": palmUp,
@@ -154,6 +200,7 @@ final class ScanWriter {
                 "frames": self.entries,
                 "skipped": skipped,
             ]
+            manifest.merge(extra) { _, new in new }
             var ok = false
             if !self.entries.isEmpty, let data = try? JSONSerialization.data(withJSONObject: manifest, options: []) {
                 ok = (try? data.write(to: self.dir.appendingPathComponent("manifest.json"))) != nil

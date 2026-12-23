@@ -2,7 +2,8 @@ import SwiftUI
 import WebKit
 import UIKit
 
-/// Serves the bundled engine page, the files of one scan and whose hand it is (real.json) under hm://local/.
+/// Serves the bundled engine page, the files of one scan, whose hand it is (real.json) and that hand's finger thickness
+/// from a side recording (thickness.json) under hm://local/.
 final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     let scanDir: URL
     init(scanDir: URL) { self.scanDir = scanDir }
@@ -14,6 +15,10 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
             let person = People.name(of: scanDir)
             let about: [String: Any] = ["name": person, "real": People.real(person)]
             reply(task, url, (try? JSONSerialization.data(withJSONObject: about)) ?? Data("{}".utf8), "application/json")
+            return
+        }
+        if path == "/thickness.json" {
+            reply(task, url, ScanStore.side(of: People.name(of: scanDir)) ?? Data("null".utf8), "application/json")
             return
         }
         var file: URL?
@@ -55,6 +60,8 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
     let scanDir: URL
     weak var web: WKWebView?
     var onStatus: (String) -> Void = { _ in }
+    var onSide: (SideResult) -> Void = { _ in }
+    var live = false                    // out of sight (FingerSideView): only the message matters, no table is drawn
     init(scanDir: URL) { self.scanDir = scanDir }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -67,6 +74,10 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
             try? text.write(to: scanDir.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
             People.writeCSV()
             onStatus("done")
+        case "side":                                    // finger thickness: a side recording, measured
+            let data = Data(text.utf8)
+            try? data.write(to: scanDir.appendingPathComponent("side.json"), options: .atomic)
+            if let side = try? JSONDecoder().decode(SideResult.self, from: data) { onSide(side) }
         case "real":
             let typed = body["values"] as? [String: Any] ?? [:]
             People.setReal(typed.compactMapValues { ($0 as? NSNumber)?.doubleValue }, for: People.name(of: scanDir))
@@ -80,8 +91,11 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         }
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        webView.evaluateJavaScript("window.runScan && window.runScan('scan/')", completionHandler: nil)
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { run() }
+
+    /// Measures the scan. For a side recording it can be called again after every pose: only new frames are measured.
+    func run() {
+        web?.evaluateJavaScript("window.sideLive = \(live); window.runScan && window.runScan('scan/')", completionHandler: nil)
     }
 }
 
@@ -146,7 +160,7 @@ struct ResultView: View {
                 Button("บันทึก") {
                     People.setName(typed, of: scanURL)
                     person = People.name(of: scanURL)
-                    holder.bridge?.web?.evaluateJavaScript("window.loadReal && window.loadReal()", completionHandler: nil)
+                    holder.bridge?.run()        // measured again: finger thickness and real sizes belong to the person
                 }
                 Button("ยกเลิก", role: .cancel) {}
             } message: {
