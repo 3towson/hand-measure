@@ -9,7 +9,8 @@ see exactly the same pictures. It prints measured minus true (mm) and fails (exi
 error of hand length or hand width is more than WORSE larger than the old one's, or when it finds no value.
 Hand length has two truths: "stretched", the size of the hand itself with its fingers straight, and "as it lies", from
 above with the fingers curled, which is what measureFrame measures (along the table). They differ by the curl, so only
-a length that got worse against both fails; worse against one is pointed out. Width is compared before the correction
+a length that got worse against both fails; worse against one is pointed out. A version whose hand length is a tape's on
+the skin (longer by about 7 mm) keeps the length along the table as _hl_flat, and that one is compared. Width is compared before the correction
 for spread, which the simulated hand does not have.
 **Passing is not enough.** The simulated LiDAR is a guess (blur, slow waves, noise). On 2026-12-22 a change that cut the
 simulated length error to a third made it larger on 20 of 26 real scans, because real LiDAR cannot see single fingers:
@@ -28,7 +29,8 @@ ONE_FRAME = '''n => { const s = window.__sim ||= {}; if (!s.p) { s.p = SIM.cases
   if (r.reject) s.bad.push(r.reject); else { r.mask = r.height = null; s.rs.push(r); } }'''
 RESULT = '''() => { const c = window.__sim, s = c.rs.length ? summarize(c.rs, true) : {}, T = c.h.truth, e = {};
   const put = (k, v, t) => { e[k] = v == null || !isFinite(v) ? null : v - t; }, md = k => s[k] && s[k].median;
-  put('hand_length stretched', md('hand_length'), T.hand_length_flat); put('hand_length as it lies', md('hand_length'), T.hand_length);
+  const table = s._hl_flat != null ? s._hl_flat : md('hand_length');
+  put('hand_length stretched', table, T.hand_length_flat); put('hand_length as it lies', table, T.hand_length);
   put('hand_width', median(c.rs.map(r => r.m._hw_raw).filter(x => x != null)), T.hand_width);
   for (const f of ['index', 'middle', 'ring', 'little']) for (const q of ['_length', '_width', '_width2']) put(f + q, md(f + q), T[f + q]);
   return {e, curl: c.p.curl, bad: c.bad}; }'''
