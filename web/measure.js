@@ -5,7 +5,7 @@
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '11';
+const VERSION = '12';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -725,15 +725,17 @@ function combineRounds(sums) {
 // than the bones in them, and usual bone lengths point to about 3 mm on three of the hands scanned so far, so 5 mm is a
 // compromise: the end joint may be off by about 3 mm until it is checked on a bent finger.
 const JOINT_PAST_CREASE = [5, 2.5];                            // [end joint, middle joint], mm towards the tip
-// Usual proportions for what was not measured: finger length / hand length (set to fit the four hands scanned so far,
-// within about 5 mm), then the segments' shares of the finger, from mean bone lengths plus the soft tip (Buryanov &
+// Usual proportions for what was not measured: finger length / hand length along the table (set to fit the four hands
+// scanned so far, within about 5 mm; not the tape's length, which made these fingers 2.5-3.5 mm too long), then the segments' shares of the finger, from mean bone lengths plus the soft tip (Buryanov &
 // Kotiuk 2010, 66 adults, X-ray). That paper could not be opened on 2026-12-23: check the shares against it before
 // quoting them. An open X-ray study of 353 adult hands gives index and middle proportions within about 6% of these.
 const USUAL = {index: [0.45, 0.486, 0.274, 0.240], middle: [0.51, 0.483, 0.285, 0.232], ring: [0.46, 0.469, 0.291, 0.240], little: [0.36, 0.464, 0.257, 0.279]};
 function fingerShape(results, sum) {
   const out = {}, need = Math.max(3, 0.4 * results.length);
+  // a scan knows the hand's length along the table; one typed in is a tape's
+  const table = !sum.hand_length ? null : sum._hl_flat != null ? sum._hl_flat : sum.hand_length.median - SKIN_EXTRA - TAPE_EXTRA;
   for (const [f, [share, ...segs]] of Object.entries(USUAL)) {
-    const L = sum[f + '_length'], length = L ? L.median : sum.hand_length ? share * sum.hand_length.median : null;
+    const L = sum[f + '_length'], length = L ? L.median : table != null ? share * table : null;
     if (length == null) { out[f] = null; continue; }
     const along = results.map(r => r.m._along && r.m._along[f]).filter(Boolean);
     const [end, mid] = [0, 1].map(i => {                       // crease to tip: the median frame, if enough frames see it

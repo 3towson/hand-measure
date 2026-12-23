@@ -32,6 +32,11 @@ const SIDE_HEIGHT = {index: 0.95, middle: 0.75, ring: 0.41, little: 0.16}, SIDE_
 // Between SIDE_MAYBE and SIDE_NAIL the fist decides: standing on its edge it was 59-72 mm high, lying 49-53. The thumb is
 // nearly as thick as it is wide and lies on the fist, where LiDAR is good.
 const SIDE_NAIL = {index: 0.95, middle: 0.95, ring: 0.95, little: 0.985, thumb: 0.97}, SIDE_MAYBE = 0.91;
+const SIDE_TIP = [1, 2, 3, 4, 5];                                     // the spots of SIDE_AT where the two are compared
+// Of the flat hand's tracked points the knuckles and joints are needed; Vision gives one it does not see as [0, 0, 0], and
+// a knuckle in the picture's corner made the hand several times too wide. The app asks as much of a scan's points. (On the
+// owner's 108 flat frames the least sure of them had 0.80.)
+const SIDE_SURE = 0.3;
 const SIDE_LYING = 0.92, SIDE_LIFTED = 1.4;                          // the fist's height over the span: below the one it lies, above the other it is off the table
 
 // A picture stores brightness curved (sRGB); light itself adds up straight.
@@ -230,6 +235,7 @@ function measureSideFrame(img, W, H, depth, K, fr, span) {
   if (!pl) return {error: 'หาพื้นโต๊ะไม่เจอ'};
   const flat = fr.pose === 'flat', lm = fr.lmc || [];
   if (flat && lm.length !== 21) return {error: 'ไม่เห็นมือแบนทั้งมือ'};
+  if (flat && lm.some((p, i) => i > 1 && !(p[2] > SIDE_SURE))) return {error: 'เห็นข้อนิ้วไม่ครบ'};
   const skin = sideSkin(img, W, H, fr.box), tips = skin ? sideTips(skin) : [];
   if (fr.pose === 'fan') for (const [f, start] of Object.entries(sideFan(tips, W, H, depth, K, pl, span))) {
     const o = sideOutline(img, W, H, start.tip, start.u, start.half);
@@ -298,7 +304,10 @@ function judgeSidePose(pose, frames, flatOf, span) {
   }
   const bad = (why, fine = []) => ({ok: false, why, got, fine}), of = key => { const v = frames.map(fr => fr[key]).filter(x => x != null); return v.length ? median(v) : null; };
   if (pose === 'flat') {
-    const lost = need.filter(f => !got[f]);
+    const failed = frames.filter(fr => fr.error);
+    if (failed.length > frames.length / 2) return bad(`${failed[0].error} · ต้องเห็นทั้งมือในกรอบ บนโต๊ะสีเข้ม แสงสว่างพอ`);
+    // a finger without a size near its tip is no use either: the other poses are compared with it there
+    const lost = need.filter(f => !got[f] || !SIDE_TIP.some(k => got[f].w[k] != null));
     if (lost.length) return bad(`ไม่เห็นขอบ${lost.map(f => TH[f]).join(' ')} · ต้องเห็นทั้งมือในกรอบ นิ้วไม่ติดกัน บนโต๊ะสีเข้ม ถ้าภาพดูฟุ้งให้เช็ดเลนส์กล้อง`);
     if (Math.max(...need.map(f => got[f].shake)) > SIDE_SHAKE) return bad('มือหรือมือถือขยับ · ถือนิ่ง ๆ แล้วถ่ายใหม่');
     return {ok: true, got, fine: need};
@@ -317,8 +326,9 @@ function judgeSidePose(pose, frames, flatOf, span) {
     // without the flat hand nobody can tell which side this is, and a width would pass for a thickness
     const flat = flatOf(f);
     if (!flat) return 'ยังไม่มีภาพมือแบนที่ใช้ได้ · กลับไปถ่ายมือแบนก่อน';
-    const side = shows(f, 'thickness'), r = [1, 2, 3, 4, 5].filter(k => g.w[k] != null && flat[k] != null).map(k => side ? g.w[k] / flat[k] : flat[k] / g.w[k]);
+    const side = shows(f, 'thickness'), r = SIDE_TIP.filter(k => g.w[k] != null && flat[k] != null).map(k => side ? g.w[k] / flat[k] : flat[k] / g.w[k]);
     g.ratio = r.length ? median(r) : null;
+    if (g.ratio == null) return `เทียบปลาย${name}กับภาพมือแบนไม่ได้ · ถ่ายใหม่ให้เห็นปลายนิ้วชัด บนโต๊ะสีเข้ม`;
     if (!(g.ratio <= SIDE_NAIL[f]) || (side && f !== 'little' && g.ratio > SIDE_MAYBE && fist != null && fist < SIDE_LYING))
       return side ? `${name}: เห็นเล็บเต็ม ไม่ใช่ด้านข้าง · ตั้งมือบนสันมือ หมุนจนเล็บหันไปทาง${fan ? 'ขอบบนจอ' : 'ขวา'}` : `${name}: เห็นด้านข้าง ท่านี้ต้องเห็นเล็บเต็ม · หมุนมือจนเล็บหันเข้าหากล้อง`;
     return '';
@@ -334,22 +344,38 @@ function sideAt(profile, s, past) {
   const x = (s - SIDE_AT[0]) / (SIDE_AT[1] - SIDE_AT[0]), i = Math.floor(x);
   return profile[i] == null || profile[i + 1] == null ? null : profile[i] + (profile[i + 1] - profile[i]) * (x - i);
 }
-// A whole recording. frames: [{pose, set, take, views | error}]. The result is what the 3D hand reads:
-//   {v: 2, app: VERSION, at: SIDE_AT, measured: [fingers with a thickness], poses: [{pose, set, take, ok, why, sizes: {finger: mm 15 mm from its tip}, ratio: {finger: thickness/width there}}],
+// The frames of a recording as [{pose, set, takes: [{take, part, frames}, newest first]}, ...].
+function sideTakes(frames) {
+  const groups = new Map();
+  for (const fr of frames) {
+    const key = fr.set + ' ' + fr.pose, take = fr.take || 0;
+    if (!groups.has(key)) groups.set(key, {pose: fr.pose, set: fr.set, takes: []});
+    const g = groups.get(key), t = g.takes.find(q => q.take === take);
+    if (t) t.frames.push(fr); else g.takes.push({take, part: !!fr.part, frames: [fr]});
+  }
+  for (const g of groups.values()) g.takes.sort((a, b) => b.take - a.take);
+  return [...groups.values()];
+}
+// A whole recording. frames: [{pose, set, take, part, views | error}], part: from a take that was broken off (it has fewer
+// frames than another take of that pose). The result is what the 3D hand reads:
+//   {v: 2, app: VERSION, at: SIDE_AT, measured: [fingers with a thickness], poses: [{pose, set, take, ok, why, kept, sizes: {finger: mm 15 mm from its tip}, ratio: {finger: thickness/width there}}],
 //    fingers: {index: {width: [mm at each `at`, or null], thickness: [...], ratio, base: {at, width, thickness, est}, mid: {...}, sets, spread}}}
 // base and mid are the spots of index_width and index_width2 in a scan. ratio: thickness over width at the last 3 spots
 // where both were seen. est: the side view does not reach that spot (curled neighbours hide it), so the thickness there
 // is worked out from the width: a finger gets thicker for its width towards the base, so the ratio goes on as over the last
 // 20 mm seen, up to 1.1 (hiding the last 10 mm of fingers seen that far: 1.2 mm off on average, 1.6 with the ratio kept). spread: the largest difference between the sets at one spot. A refused pose gives nothing.
+// Of a pose taken again the newest whole take that was accepted counts; until 2026-12-23 the newest one always did, so a
+// retake that was refused, or broken off by closing the camera, threw the good one away. take, ok and why are about the
+// newest take (the app asks for that one); kept: {take, ok} is the earlier one used in its place, if there is one.
 function summarizeSide(frames) {
-  const groups = new Map();
-  for (const fr of frames) {                                       // a pose taken again replaces its earlier take
-    const key = fr.set + ' ' + fr.pose, g = groups.get(key);
-    if (!g || fr.take > g.take) groups.set(key, {pose: fr.pose, set: fr.set, take: fr.take, frames: [fr]});
-    else if (fr.take === g.take) g.frames.push(fr);
-  }
-  const all = [...groups.values()], order = g => g.pose === 'flat' ? 0 : 1, mean = v => v.reduce((a, b) => a + b, 0) / v.length;
-  const flats = all.filter(g => g.pose === 'flat').map(g => Object.assign(g, judgeSidePose('flat', g.frames))).filter(g => g.ok);
+  const all = sideTakes(frames), order = g => g.pose === 'flat' ? 0 : 1, mean = v => v.reduce((a, b) => a + b, 0) / v.length;
+  const worth = t => t.ok ? (t.part ? 8 : 9) : t.fine.length;      // a refused fan can still give one finger
+  const judge = (g, ...than) => {
+    for (const t of g.takes) Object.assign(t, judgeSidePose(g.pose, t.frames, ...than));
+    g.used = g.takes.reduce((a, b) => worth(b) > worth(a) ? b : a);           // newest first, so the newest of equals
+    return Object.assign(g, {frames: g.used.frames, got: g.used.got, fine: g.used.fine, ok: g.used.ok});
+  };
+  const flats = all.filter(g => g.pose === 'flat').map(g => judge(g)).filter(g => g.ok);
   // the mean of several sets; where only some of them still see the finger, their way on from the spot before
   const merge = profiles => { const out = []; if (!profiles.length) return null;
     SIDE_AT.forEach((_, k) => { const v = profiles.map(p => p[k]).filter(x => x != null), on = profiles.filter(p => k && p[k] != null && p[k - 1] != null);
@@ -357,7 +383,7 @@ function summarizeSide(frames) {
     return out; };
   const flatOf = f => merge(flats.map(g => g.got[f].w));
   const spans = flats.flatMap(g => g.frames.map(fr => fr.span)).filter(Boolean), span = spans.length ? median(spans) : null;
-  for (const g of all) if (g.pose !== 'flat') Object.assign(g, judgeSidePose(g.pose, g.frames, flatOf, span));
+  for (const g of all) if (g.pose !== 'flat') judge(g, flatOf, span);
   const fingers = {};
   for (const [f, view] of Object.entries(SIDE_VIEWS)) {
     const seen = poses => all.filter(g => poses.includes(g.pose) && g.fine.includes(f)).map(g => g.got[f].w), out = {};
@@ -378,9 +404,10 @@ function summarizeSide(frames) {
     }
     fingers[f] = out;
   }
-  const poses = all.sort((a, b) => a.set - b.set || order(a) - order(b)).map(g => ({pose: g.pose, set: g.set, take: g.take, ok: g.ok, why: g.why || '',
-    sizes: g.pose === 'flat' ? {} : Object.fromEntries(g.fine.map(f => [f, g.got[f].w[4]]).filter(([, x]) => x != null)),
-    ratio: g.pose === 'flat' ? {} : Object.fromEntries(Object.entries(g.got).filter(([, q]) => q.ratio != null).map(([f, q]) => [f, q.ratio]))}));
+  const poses = all.sort((a, b) => a.set - b.set || order(a) - order(b)).map(({pose, set, takes: [t], used}) => ({pose, set, take: t.take, ok: t.ok, why: t.why || '',
+    ...(used !== t ? {kept: {take: used.take, ok: used.ok}} : {}),
+    sizes: pose === 'flat' ? {} : Object.fromEntries(t.fine.map(f => [f, t.got[f].w[4]]).filter(([, x]) => x != null)),
+    ratio: pose === 'flat' ? {} : Object.fromEntries(Object.entries(t.got).filter(([, q]) => q.ratio != null).map(([f, q]) => [f, q.ratio]))}));
   return {v: 2, app: VERSION, at: SIDE_AT, poses, fingers, measured: Object.keys(fingers).filter(f => fingers[f].thickness)};
 }
 // Puts the thickness measured from the side into a scan's summary, in place of the one estimated from the width, with the
@@ -418,23 +445,39 @@ function addSideShape(shape, side) {
 // ------------------------------------------------------------------ a side recording saved by the app
 // Measures the frames not measured yet, so the app can call it again after every pose. Posts the result to Swift
 // ('side'). window.sideLive: the page runs out of sight, only for the message.
-const sideSeen = new Map();                                        // jpg name → its measured frame
+const sideSeen = new Map();                                        // jpg name → its measured frame, by: the span it was measured with
 async function sideFromFrames(man, file) {
   const W = man.image.w, H = man.image.h, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d', {willReadFrequently: true});
   const grab = async fr => { const bmp = await createImageBitmap(await file(fr.jpg)); g.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close(); };
-  // only the latest take of every pose counts
-  const key = fr => fr.set + ' ' + fr.pose, last = {}; for (const fr of man.frames) last[key(fr)] = Math.max(last[key(fr)] || 0, fr.take || 0);
-  const frames = man.frames.filter(fr => (fr.take || 0) === last[key(fr)]);
-  for (const [i, fr] of frames.entries()) {
-    if (sideSeen.has(fr.jpg)) continue;
-    say(`วัดภาพ ${i + 1}/${frames.length}`, 0.05 + 0.85 * i / frames.length);
-    await grab(fr);
-    const data = new Float32Array(await (await file(fr.depth)).arrayBuffer()).map(x => x * 1000);     // metres -> mm
-    const spans = [...sideSeen.values()].map(s => s.span).filter(Boolean);                               // the flat hand is always taken first
-    sideSeen.set(fr.jpg, {pose: fr.pose, set: fr.set, take: fr.take, ...measureSideFrame(g.getImageData(0, 0, W, H).data, W, H, {w: man.depth.w, h: man.depth.h, data}, fr.K, fr, spans.length ? median(spans) : null)});
+  const measured = async (fr, take, span) => {
+    if (!sideSeen.has(fr.jpg) || sideSeen.get(fr.jpg).by !== span) {
+      await grab(fr);
+      const data = new Float32Array(await (await file(fr.depth)).arrayBuffer()).map(x => x * 1000);     // metres -> mm
+      sideSeen.set(fr.jpg, {by: span, ...measureSideFrame(g.getImageData(0, 0, W, H).data, W, H, {w: man.depth.w, h: man.depth.h, data}, fr.K, fr, span)});
+    }
+    return {...sideSeen.get(fr.jpg), pose: fr.pose, set: fr.set, take: take.take, part: take.part};
+  };
+  const poses = sideTakes(man.frames), frames = [];
+  for (const g of poses) { const most = Math.max(...g.takes.map(t => t.frames.length)); for (const t of g.takes) t.part = t.frames.length < most; }
+  // the newest take of every pose, and earlier ones only as long as no whole one is accepted. The flat hands first: every other
+  // pose is compared with them, and measured with the span of those accepted up to its own set
+  const flat = g => g.pose === 'flat';
+  let done = 0, spans = [];
+  for (const g of [...poses.filter(flat), ...poses.filter(g => !flat(g))]) {
+    const near = spans.filter(s => s.set <= g.set), of = (near.length ? near : spans).flatMap(s => s.mm), span = !flat(g) && of.length ? median(of) : null;
+    say(`วัดท่า ${++done}/${poses.length}`, 0.05 + 0.85 * done / poses.length);
+    for (const t of g.takes) {
+      for (const fr of t.frames) frames.push(await measured(fr, t, span));
+      const p = summarizeSide(frames).poses.find(q => q.pose === g.pose && q.set === g.set), used = p.kept ? p.kept : p;
+      if (used.ok && !g.takes.find(q => q.take === used.take).part) break;
+    }
+    if (flat(g)) {
+      const p = summarizeSide(frames).poses.find(q => q.pose === 'flat' && q.set === g.set), used = p.kept ? p.kept : p;
+      if (used.ok) spans.push({set: g.set, mm: frames.filter(fr => fr.pose === 'flat' && fr.set === g.set && fr.take === used.take).map(fr => fr.span).filter(Boolean)});
+    }
   }
-  const side = summarizeSide(frames.map(fr => sideSeen.get(fr.jpg)));
+  const side = summarizeSide(frames);
   if (!window.sideLive) {
     const sum = {_down: false};
     for (const [k] of METRICS) sum[k] = null;
@@ -444,7 +487,7 @@ async function sideFromFrames(man, file) {
     for (const tr of $('tb').querySelectorAll('tr[data-v=""]')) tr.hidden = true;
     for (const tr of $('tb').querySelectorAll('tr.grp')) { let n = tr.nextElementSibling; while (n && n.hidden) n = n.nextElementSibling; tr.hidden = !n || n.classList.contains('grp'); }
     await drawSide(man, side, canvas, grab);
-    const bad = side.poses.filter(p => !p.ok), why = [...new Set(bad.map(p => p.why.split(' · ')[0]))];
+    const bad = side.poses.filter(p => !p.ok && !(p.kept && p.kept.ok)), why = [...new Set(bad.map(p => p.why.split(' · ')[0]))];
     $('meta').textContent = `เวอร์ชัน ${VERSION} · ใช้ได้ ${side.poses.length - bad.length} จาก ${side.poses.length} ท่า` +
       why.map(w => ` · ${w} (รอบ ${bad.filter(p => p.why.startsWith(w)).map(p => p.set).join(', ')})`).join('');
     lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n') + `\nversion\t${VERSION}`;
@@ -462,7 +505,7 @@ async function drawSide(man, side, canvas, grab) {
   $('hv').parentElement.style.display = 'none';
   $('cv').nextElementSibling.textContent = 'เส้นเหลือง = ตำแหน่งที่วัด · กรอบแดง = ท่าที่ใช้ไม่ได้';
   for (const [i, p] of last.entries()) {
-    const fr = man.frames.find(q => q.pose === p.pose && q.set === p.set && q.take === p.take), seen = sideSeen.get(fr.jpg), xs = fr.box.map(q => q[0]), ys = fr.box.map(q => q[1]);
+    const used = p.kept || p, fr = man.frames.find(q => q.pose === p.pose && q.set === p.set && (q.take || 0) === used.take), seen = sideSeen.get(fr.jpg), xs = fr.box.map(q => q[0]), ys = fr.box.map(q => q[1]);
     const x0 = Math.min(...xs) - 60, y1 = Math.max(...ys) + 60, sc = Math.min(th / (Math.max(...xs) + 60 - x0), tw / (y1 - Math.min(...ys) + 60));
     await grab(fr);
     g.save();
@@ -473,7 +516,7 @@ async function drawSide(man, side, canvas, grab) {
     g.strokeStyle = '#f5c400'; g.lineWidth = 2 / sc;
     for (const v of Object.values(seen.views || {})) for (const [a, b] of v.lines) { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
     g.setTransform(1, 0, 0, 1, 0, 0);
-    if (!p.ok) { g.strokeStyle = '#ff4136'; g.lineWidth = 8; g.strokeRect(i % cols * tw + 4, Math.floor(i / cols) * th + 4, tw - 8, th - 8); }
+    if (!used.ok) { g.strokeStyle = '#ff4136'; g.lineWidth = 8; g.strokeRect(i % cols * tw + 4, Math.floor(i / cols) * th + 4, tw - 8, th - 8); }
     g.restore();
   }
 }

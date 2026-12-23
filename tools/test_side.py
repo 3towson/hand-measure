@@ -319,6 +319,56 @@ def simulated():
         pg = e.page(files); side = side_of(e.run(pg)); pg.close()
         check('no flat hand: nothing is accepted, nothing is kept', not any(p['ok'] for p in side['poses']) and side['measured'] == [])
 
+        # a pose taken again after a good take: a refused take, or one broken off by closing the camera, does not cost the good one
+        def again(change, live=False):
+            """The good recording with more frames: change(frame) → that frame's new version, or None. As opened from the list, or after the first call."""
+            files, frames = dict(right[0]), list(right[1]['frames'])
+            pg = e.page(files)
+            if live:
+                e.run(pg)
+            for fr in right[1]['frames']:
+                new = change(dict(fr))
+                if new:
+                    new['take'], new['jpg'] = 1, 'a' + fr['jpg']
+                    files[new['jpg']] = files[fr['jpg']]
+                    frames.append(new)
+            files['manifest.json'] = json.dumps({**right[1], 'frames': frames}).encode()
+            side = side_of(e.run(pg)); pg.close()
+            return side
+
+        def same(side):
+            """How far the sizes are from those of the good recording alone (mm); 99 when one is missing."""
+            pairs = [(a, b) for f in FINGERS for dim in ('width', 'thickness') for a, b in zip(good['fingers'][f][dim], side['fingers'][f][dim] or [None] * 31) if a is not None]
+            return max(99 if b is None else abs(a - b) for a, b in pairs)
+        first = lambda fr, name: fr if fr['pose'] == name and int(fr['jpg'][1:4]) % 2 == 0 else None                # one of the two frames of a take
+        for name in ('index', 'flat'):
+            for live in (False, True):
+                side = again(lambda fr: first(fr, name), live)
+                p = pose(side, name)
+                check(f'{name} taken again but broken off after one picture{", while recording" if live else ""}: the good take is used', p['take'] == 1 and not p['ok'] and p.get('kept') == {'take': 0, 'ok': True} and same(side) < 0.1, [p, same(side)])
+        side = again(lambda fr: {**fr, 'depth': fr['depth'], 'box': [[0, 0], [0, 40], [40, 40], [40, 0]]} if fr['pose'] == 'middle' else None)
+        p = pose(side, 'middle')
+        check('taken again and refused: the good take is used, the app still hears why', not p['ok'] and p['why'] and p.get('kept') == {'take': 0, 'ok': True} and same(side) < 0.1, [p, same(side)])
+        side = again(lambda fr: fr if fr['pose'] == 'middle' else None)
+        check('taken again and accepted: the new take is used', pose(side, 'middle')['ok'] and pose(side, 'middle')['take'] == 1 and 'kept' not in pose(side, 'middle'))
+
+        # a knuckle Vision did not see is saved as [0, 0, 0]
+        blind = lambda fr: {**fr, 'lmc': [[0, 0, 0] if i == 17 else q for i, q in enumerate(fr['lmc'])]}
+        files = dict(right[0]); files['manifest.json'] = json.dumps({**right[1], 'frames': [blind(f) if f['pose'] == 'flat' else f for f in right[1]['frames']]}).encode()
+        pg = e.page(files); side = side_of(e.run(pg)); pg.close()
+        check('flat hand with a knuckle not seen: refused, and says so', not pose(side, 'flat')['ok'] and 'ข้อนิ้ว' in pose(side, 'flat')['why'] and side['measured'] == [], pose(side, 'flat'))
+        side = again(lambda fr: blind(fr) if fr['pose'] == 'flat' else None, live=True)
+        check('the same after a good flat hand: nothing changes', pose(side, 'flat').get('kept') == {'take': 0, 'ok': True} and same(side) < 0.1, same(side))
+
+        # no size near the tip to compare: neither the flat hand nor the pose may pass
+        pg = e.page({})
+        r = pg.evaluate("""() => { const n = SIDE_AT.length, w = (from, mm) => SIDE_AT.map((_, k) => k >= from && k < 16 ? mm : null), frames = v => [0, 1, 2].map(() => ({views: v, fist: 65}));
+          const flat = Object.fromEntries(Object.keys(SIDE_VIEWS).map(f => [f, {w: w(0, 18), lines: []}])), bare = {...flat, index: {w: w(n, 18), lines: []}};
+          const p = judgeSidePose('index', frames({index: {w: w(0, 18), lines: []}}), () => w(6, 18), 61), q = judgeSidePose('index', frames({index: {w: w(0, 15.5), lines: []}}), () => w(0, 18), 61);
+          return {flat: judgeSidePose('flat', frames(flat)).ok, bare: judgeSidePose('flat', frames(bare)).why, noRatio: p.why, side: q.ok}; }""")
+        pg.close()
+        check('nothing to compare near the fingertip: refused', r['flat'] and r['side'] and 'นิ้วชี้' in r['bare'] and 'เทียบปลาย' in (r['noRatio'] or ''), r)
+
         # into a scan of the same hand: made-up values of a scan
         pg = e.page({})
         put = """([side, seen]) => { const v = x => ({median: x, p25: x, p75: x, n: 9}), sum = {hand_length: v(185), hand_width: v(85), index_width: v(18.6), index_width2: v(18), index_thickness: v(18.6), thumb_width: v(17)};

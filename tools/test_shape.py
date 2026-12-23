@@ -101,6 +101,10 @@ def main():
         r = pg.evaluate('() => manualHand({hand_length: "185", hand_width: "85"})')
         check(set(r['shape']) == set(HAND) and all(s['from'] == {'length': 'estimate', 'seg': 'estimate'} and s['widths'] == []
               and abs(sum(s['seg']) - s['length']) < 0.01 for s in r['shape'].values()), 'typed-in values: everything estimated and marked so')
+        # the same hand scanned without its fingers: 185 by tape, which is 178.2 along the table (_hl_flat)
+        q = pg.evaluate('() => fingerShape([], {hand_length: {median: 185}, _hl_flat: 178.2})')
+        check(all(abs(q[f]['length'] - r['shape'][f]['length']) < 0.05 for f in HAND) and abs(q['middle']['length'] - 0.51 * 178.2) < 0.05,
+              'estimated fingers come from the length along the table, typed in or scanned: middle ' + f"{r['shape']['middle']['length']:.1f}")
         q = pg.evaluate('''() => { const fr = Array.from({length: 6}, () => ({m: {_along: {index: {widths: [], creases: [{d: 15}, {d: 49.5}]}}}}));
             return fingerShape(fr, {index_length: {median: 92}}).index; }''')
         check(q['from'] == {'length': 'scan', 'seg': 'estimate'}, 'a middle segment of 37 mm in a 92 mm finger is not believed')

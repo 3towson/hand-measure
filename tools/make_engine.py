@@ -93,6 +93,11 @@ if new != text:
 print('version', version)
 
 cam = read('webcam.html')
+# engine_main.js runs on webcam.html too, so every web/ file built into the engine has to be loaded there (2026-12-23:
+# side.js was not, and every measurement of that page stopped with "applySide is not defined")
+for name in ('measure', 'mat', 'card', 'side', 'engine_main'):
+    if f'src="web/{name}.js"' not in cam:
+        raise SystemExit(f'webcam.html does not load web/{name}.js')
 old = result_section(cam)
 if old != out_html:
     open(os.path.join(ROOT, 'webcam.html'), 'w', encoding='utf-8', newline='\n').write(cam.replace(old, out_html))

@@ -93,6 +93,9 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { run() }
 
+    /// iOS can end the page (memory): no message will come any more.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { onStatus("error: page ended") }
+
     /// Measures the scan. For a side recording it can be called again after every pose: only new frames are measured.
     func run() {
         web?.evaluateJavaScript("window.sideLive = \(live); window.runScan && window.runScan('scan/')", completionHandler: nil)
@@ -122,6 +125,74 @@ struct EngineWebView: UIViewRepresentable {
     }
 }
 
+/// Measures the side recordings that need it (ScanStore.unmeasuredSides) one after the other, out of sight. One that cannot
+/// be measured is left out until the app starts again, so that it does not hold up the others.
+final class SideCatchUp: ObservableObject {
+    @Published private(set) var bridge: EngineBridge?      // to the page measuring one now; nil when none is left
+    @Published private(set) var left = 0
+    private static var failed: Set<String> = []            // recording and the time its frames were saved
+    private static let limit = 60                          // seconds for one recording, with the app in use; on a computer the longest took 5
+    private var person: String?
+
+    /// person: only that hand's recordings.
+    func start(person: String? = nil) {
+        self.person = person
+        next()
+    }
+
+    /// The page is going out of sight and may be put to sleep: that is no fault of the recording.
+    func stop() { bridge = nil }
+
+    private static func key(_ item: (dir: URL, saved: Date)) -> String {
+        "\(item.dir.lastPathComponent) \(item.saved.timeIntervalSince1970)"
+    }
+
+    private func next() {
+        let todo = ScanStore.unmeasuredSides(of: person).filter { !SideCatchUp.failed.contains(SideCatchUp.key($0)) }
+        left = todo.count
+        guard let item = todo.first else { bridge = nil; return }
+        if let now = bridge, now.scanDir == item.dir { return }        // being measured
+        let b = EngineBridge(scanDir: item.dir)
+        b.live = true
+        b.onSide = { [weak self] _ in self?.next() }
+        b.onStatus = { [weak self, weak b] status in
+            if status.hasPrefix("error"), let b = b { self?.giveUp(b, item) }
+        }
+        bridge = b
+        watch(b, item, SideCatchUp.limit)
+    }
+
+    private func watch(_ b: EngineBridge, _ item: (dir: URL, saved: Date), _ seconds: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak b] in
+            guard let self = self, let b = b, self.bridge === b else { return }
+            let left = UIApplication.shared.applicationState == .active ? seconds - 1 : seconds
+            if left > 0 { self.watch(b, item, left) } else { self.giveUp(b, item) }
+        }
+    }
+
+    private func giveUp(_ b: EngineBridge, _ item: (dir: URL, saved: Date)) {
+        guard bridge === b else { return }                 // done long ago
+        SideCatchUp.failed.insert(SideCatchUp.key(item))
+        bridge = nil
+        next()
+    }
+}
+
+/// The page of a SideCatchUp. It must be on screen, or iOS may put it to sleep.
+struct SideCatchUpPage: View {
+    @ObservedObject var work: SideCatchUp
+
+    var body: some View {
+        if let bridge = work.bridge {
+            EngineWebView(scanDir: bridge.scanDir, bridge: bridge)
+                .id(ObjectIdentifier(bridge))
+                .frame(width: 2, height: 2)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
     func makeUIViewController(context: Context) -> UIActivityViewController {
@@ -133,6 +204,8 @@ struct ShareSheet: UIViewControllerRepresentable {
 struct ResultView: View {
     let scanURL: URL
     @StateObject private var holder = BridgeHolder()
+    @StateObject private var thickness = SideCatchUp()
+    @State private var ready = false                       // the scan's page is shown
     @State private var shareURL: URL?
     @State private var zipping = false
     @State private var person = ""
@@ -149,18 +222,58 @@ struct ResultView: View {
         }
     }
 
+    /// Shows the scan, or measures it again when it is shown already. After an update of the app the person's finger
+    /// thickness is from another version and does not count: it is measured first, else the scan would be saved with
+    /// thickness estimated from the width.
+    private func measure() {
+        let isSide = scanURL.deletingLastPathComponent().lastPathComponent == ScanStore.sideRoot.lastPathComponent
+        if !isSide && !person.isEmpty { thickness.start(person: person) }
+        if thickness.bridge != nil {
+            ready = false
+        } else if ready {
+            holder.bridge?.run()
+        } else {
+            ready = true
+        }
+    }
+
+    @ViewBuilder private var page: some View {
+        if ready {
+            EngineWebView(scanDir: scanURL, bridge: holder.get(scanURL))
+                .ignoresSafeArea(edges: .bottom)
+        } else {
+            VStack(spacing: 12) {
+                ProgressView()
+                if thickness.left > 0 {
+                    Text("กำลังวัดความหนานิ้วของ \(person) ใหม่ด้วยเวอร์ชัน \(AppVersion.now) (เหลือ \(thickness.left) ชุด) แล้วจะแสดงผลสแกน")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                SideCatchUpPage(work: thickness)
+            }
+            .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     var body: some View {
-        EngineWebView(scanDir: scanURL, bridge: holder.get(scanURL))
-            .ignoresSafeArea(edges: .bottom)
+        page
             .navigationTitle(person.isEmpty ? "ผลวัดมือ" : "มือของ \(person)")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { person = People.name(of: scanURL) }
+            .onAppear {
+                person = People.name(of: scanURL)
+                if !ready { measure() }
+            }
+            .onChange(of: thickness.bridge == nil) { _, none in
+                if none { ready = true }
+            }
             .alert("มือของใคร", isPresented: $naming) {
                 TextField("ชื่อเล่นหรือรหัส", text: $typed)
                 Button("บันทึก") {
                     People.setName(typed, of: scanURL)
                     person = People.name(of: scanURL)
-                    holder.bridge?.run()        // measured again: finger thickness and real sizes belong to the person
+                    measure()                   // again: finger thickness and real sizes belong to the person
                 }
                 Button("ยกเลิก", role: .cancel) {}
             } message: {

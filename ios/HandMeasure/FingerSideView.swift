@@ -64,9 +64,10 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
     @Published var torchOn = false
     @Published private(set) var bridge: EngineBridge?     // to the engine page measuring this recording, from the first pose on
     @Published private(set) var finishedURL: URL?
+    @Published private(set) var kept = false        // refused, but an earlier take of this pose is good and stays in use
 
     private var writer: ScanWriter?
-    private var takes: [Int: Int] = [:]             // step → its latest take (0, 1, ...); earlier ones stay in the file and do not count
+    private var takes: [Int: Int] = [:]             // step → its latest take (0, 1, ...); earlier ones stay in the file, and count when a later one is no use
     private var total = 0
     private var busy = false
     private var lastTime: TimeInterval = 0
@@ -146,6 +147,7 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
         }
         takes[step] = (takes[step] ?? -1) + 1
         shots = 0
+        kept = false
         status = "ถือนิ่ง ๆ"
         tick.prepare()
         captureFrom = Date().addingTimeInterval(0.5)            // the press itself shakes the phone
@@ -162,9 +164,9 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     /// Without a flat hand no other pose can be judged, so the first one cannot be left out.
-    var canSkip: Bool { phase == .refused && step > 0 }
+    var canSkip: Bool { phase == .refused && (step > 0 || kept) }
 
-    /// Go on without this pose: a finger that could not be measured in it gets no thickness from this set.
+    /// Go on without this take: an earlier good one is used, else a finger that could not be measured gets no thickness from this set.
     func skip() {
         guard canSkip else { return }
         next()
@@ -191,9 +193,10 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
             let sizes = FingerSideModel.names.compactMap { f in mine.sizes[f.key].map { String(format: "\(f.name) %.1f มม.", $0) } }
             next(sizes.isEmpty ? "ผ่าน" : "ผ่าน: \(sizes.joined(separator: " · ")) ใกล้ปลายนิ้ว")
         } else {
+            kept = mine.kept?.ok ?? false
             phase = .refused
             // the owner once took one pose 32 times: after the third try say that it can be left out
-            status = mine.why + ((takes[step] ?? 0) >= 2 && canSkip ? "\nลองแล้ว \((takes[step] ?? 0) + 1) ครั้ง กดข้ามท่านี้ได้ ภาพทุกครั้งเก็บไว้แล้ว" : "")
+            status = mine.why + (kept ? "\nภาพครั้งก่อนที่ผ่านแล้วยังใช้อยู่ กดข้ามท่านี้ได้" : (takes[step] ?? 0) >= 2 && canSkip ? "\nลองแล้ว \((takes[step] ?? 0) + 1) ครั้ง กดข้ามท่านี้ได้ ภาพทุกครั้งเก็บไว้แล้ว" : "")
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             say("ยังใช้ไม่ได้ ดูรูปแล้วถ่ายใหม่")
         }
@@ -464,7 +467,7 @@ struct PosePicture: View {
 struct FingerSideView: View {
     @State private var showCamera = false
     @State private var saved: [URL] = []
-    @State private var measuring: EngineBridge?            // a recording left without its result, measured out of sight
+    @StateObject private var unmeasured = SideCatchUp()    // recordings left without their result, or measured by another version
     @AppStorage("person") private var person = ""          // typed in on the home screen
     private let supported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
     private var name: String { People.clean(person) }
@@ -495,7 +498,10 @@ struct FingerSideView: View {
             }
             .font(.subheadline)
             Section {
-                Button { showCamera = true } label: {
+                Button {
+                    unmeasured.stop()                      // the camera screen has a page of its own
+                    showCamera = true
+                } label: {
                     Label(name.isEmpty ? "ใส่ชื่อเจ้าของมือในหน้าแรกก่อน" : "เริ่มถ่ายมือของ \(name)", systemImage: "camera").font(.headline)
                 }
                 .disabled(!supported || name.isEmpty)
@@ -518,16 +524,10 @@ struct FingerSideView: View {
                 }
             }
         }
-        .background {
-            if let bridge = measuring {
-                EngineWebView(scanDir: bridge.scanDir, bridge: bridge)
-                    .id(bridge.scanDir)
-                    .frame(width: 2, height: 2)
-                    .accessibilityHidden(true)
-            }
-        }
+        .background { SideCatchUpPage(work: unmeasured) }
         .navigationTitle("ความหนานิ้ว")
         .onAppear(perform: reload)
+        .onDisappear { unmeasured.stop() }
         .fullScreenCover(isPresented: $showCamera, onDismiss: {
             reload()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { reload() }   // the last frames may still be saving
@@ -538,13 +538,6 @@ struct FingerSideView: View {
 
     private func reload() {
         saved = ScanStore.list(in: ScanStore.sideRoot)
-        let next = ScanStore.unmeasuredSide()
-        guard next != measuring?.scanDir else { return }
-        measuring = next.map { dir in
-            let b = EngineBridge(scanDir: dir)
-            b.live = true
-            b.onSide = { _ in reload() }
-            return b
-        }
+        unmeasured.start()
     }
 }

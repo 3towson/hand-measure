@@ -41,24 +41,28 @@ enum ScanStore {
     }
 
     /// side.json of a side recording, if this version of the app wrote it. Version 9 made fingers too thick where LiDAR lost
-    /// them, so what another version measured is measured again (unmeasuredSide) and not used until then.
+    /// them, so what another version measured is measured again (SideCatchUp) and not used until then.
     private static func sideResult(_ dir: URL) -> (Data, SideResult)? {
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("side.json")),
               let side = try? JSONDecoder().decode(SideResult.self, from: data), side.app == AppVersion.now else { return nil }
         return (data, side)
     }
 
-    /// A side recording whose result is missing, from another version of the app, or older than its frames: the camera
-    /// screen was closed, or the app was stopped, before the engine page had measured the last pose.
-    static func unmeasuredSide() -> URL? {
+    /// The side recordings (of one person, or all) whose result is missing, from another version of the app, or older than
+    /// their frames: the camera screen was closed, or the app was stopped, before the engine page had measured the last
+    /// pose. Newest first, each with the time its frames were saved.
+    static func unmeasuredSides(of person: String? = nil) -> [(dir: URL, saved: Date)] {
         func changed(_ file: URL) -> Date? {
             (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
         }
-        return list(in: sideRoot).first { dir in
-            guard let frames = changed(dir.appendingPathComponent("manifest.json")) else { return false }
-            guard let result = changed(dir.appendingPathComponent("side.json")) else { return true }
-            return result < frames || sideResult(dir) == nil
+        var out: [(dir: URL, saved: Date)] = []
+        for dir in list(in: sideRoot) {
+            if let person = person, People.name(of: dir) != person { continue }
+            guard let saved = changed(dir.appendingPathComponent("manifest.json")) else { continue }
+            if let result = changed(dir.appendingPathComponent("side.json")), result >= saved, sideResult(dir) != nil { continue }
+            out.append((dir: dir, saved: saved))
         }
+        return out
     }
 
     /// The values of the saved result, one per line ("hand_length\tความยาวมือ\t182.1"); those not measured are left out.
@@ -114,6 +118,11 @@ struct SideResult: Decodable {
         let ok: Bool
         let why: String
         let sizes: [String: Double]    // finger → its size 15 mm from the tip, for the fingers this pose gave
+        let kept: Kept?                // an earlier take used in place of this one
+    }
+    struct Kept: Decodable {
+        let take: Int
+        let ok: Bool
     }
     let app: String            // the version that measured it
     let poses: [Pose]
