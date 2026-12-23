@@ -28,6 +28,7 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `web/vendor/js-aruco2/` | js-aruco2 2.0.0 from npm (MIT): `cv.js` and `aruco.js`, unchanged. |
 | `tools/make_engine.py` | Builds `ios/HandMeasure/Engine/engine.html` by copying in `web/style.css`, the result section of `index.html`, js-aruco2, `web/measure.js`, `mat/hm-mat-a4.json` (as `MAT`), `web/mat.js`, `web/card.js` and `web/engine_main.js` (one file, so Swift is unchanged), and the same result section into `webcam.html`. **Never edit engine.html by hand; run this after every change in `web/`, `mat/` or to the result section.** |
 | `tools/test_engine.py` | Runs engine.html headless on scans in `scans/` and prints the summary and per-frame crease lengths. `--mat`: first, per frame, the mat's camera height and table plane next to LiDAR's, and how far the mat centre moves in the app's world (camera `pose`). `--seed`: a fixed Math.random, so a change that should not move the numbers can be shown to give exactly the same output (the plane fit and colour model sample at random: thumb length moves up to ~3 mm between plain runs). |
+| `tools/compare_versions.py`, `docs/VERSIONS-TH.md` | Which version is good or bad: runs the engine of every version in the table of `docs/VERSIONS-TH.md` on the scans listed in `scans/version-set.tsv` (git-ignored: scan folder, whose hand, real length, real width) and prints only the differences in mm. Results are kept in `scans/_versions/`, so a new version costs a minute or two. |
 | `tools/test_card.py`, `tools/card_test.html`, `tools/card_test.js` | Card path on real frames before there is a webcam scan: draws a card on the palm of LiDAR scan frames where LiDAR puts the palm's surface, finds it, measures without depth and compares with LiDAR (true palm thickness / 30 mm / guessed focal length). |
 | `tools/test_webcam.py` | webcam.html end to end in headless Chrome with a fake camera playing such frames (`scans/_fake_webcam.y4m`); needs the internet (MediaPipe CDN). |
 | `tools/test_manual.py` | Checks `manualHand` (good and bad values, same result twice) and the web page's form, headless, offline. |
@@ -69,7 +70,12 @@ The repo owner may merge his own PR without an approval (admin bypass) when no t
 3. Commit and push the branch (ask the owner before pushing). There is no Mac: Swift compiles only in GitHub Actions,
    which builds on a push to **any** branch that touches `ios/**` (`gh run list -b <branch> -L 3`,
    `gh run view <id> --log-failed`), so the owner tests the branch's IPA before anything is merged.
-4. Download the IPA: `gh run download <run-id> -n HandMeasure-ipa -D ipa/<sha>`. When the task works: `gh pr create`
+   **Every app file handed to the owner gets its own version number** (owner, 2026-12-23): `VERSION` in `web/measure.js` is
+   the only place to set it (`make_engine.py` copies it into `ios/project.yml`; the app shows it on the home screen, next to
+   every result and in the scan's `manifest.json` as `app`). First number up when measured values change, second when only
+   the rest of the app does. Add its row to `docs/VERSIONS-TH.md` with the errors from `tools/compare_versions.py`. Before
+   picking a number look at the other branches' tables too: several chats build app files.
+4. Download the IPA: `gh run download <run-id> -n HandMeasure-ipa -D ipa/v<version>`. When the task works: `gh pr create`
    (title starts with the backlog id; body: what changed, how it was tested, the acceptance criteria met), have Hermes
    review it, and merge with squash only when the owner says so.
 5. The owner installs it with Sideloadly and scans. You cannot do these two steps.
@@ -119,8 +125,11 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
     (was from 15°). No constant was fitted to the tape for it.
   - Against the new tape, before -> now: owner's 39 older scans, length mean -6.9 -> +0.5 (largest 3.0), width (41) +2.2 ->
     +0.2 (largest 1.4); that day's 10 on firm ground, length -7.7 -> -1.3 (largest 3.0), width (9) +1.6 -> 0.0. Second hand,
-    6 scans: length -12.1 -> -5.8 (about 3.7 of that is a long nail if the tape included it: not answered yet), width (4)
-    +4.4 -> +2.5. Simulated hands, whose true width is known: mean size of the width error 0.85 -> 0.40.
+    6 scans: length -12.1 -> -5.9, width (4) +4.4 -> +2.5. Simulated hands, whose true width is known: mean size of the width error 0.85 -> 0.40.
+  - Why the second hand is still 5.9 short: not found, formula left alone. The nail is not in its tape size (owner). The
+    fingertip, the scale and LiDAR's heights hold up, but its wrist has a second clear line 8 further up the arm than the
+    one the app uses (7.8-8.2 in all 6 scans; the owner's wrist has one too). A tape started there would leave the app about
+    2 from it, so ask which line the tape started from before changing anything.
   - `fleshEnd`: a long nail counted as finger on a black board and not on a silver laptop; now it never does (the code is that of
     `mos/E4-05-hand-shape`, taken over unchanged).
   - `fingertip`: with the fingers closed the index finger came out 15 too long (the ray ran on into the middle finger).
