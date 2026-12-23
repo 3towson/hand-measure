@@ -43,7 +43,7 @@ function sideEdge(img, W, H, p, d, reach) {
     const j = x | 0, i = y | 0, fx = x - j, fy = y - i, o = (i * W + j) * 4, q = o + W * 4;
     v.push(img[o] * (1 - fx) * (1 - fy) + img[o + 4] * fx * (1 - fy) + img[q] * (1 - fx) * fy + img[q + 4] * fx * fy);
   }
-  const skin = median(v.slice(0, 16)), k = v.findIndex(x => x < 0.45 * skin);
+  const skin = median(v.slice(0, 16)), k = v.findIndex(x => x < 0.55 * skin);        // a smudged lens lights up the gap between two fingers to half the skin's level
   if (skin < 60 || k < 8) return null;
   const table = pct(v.slice(k, k + 36), 25);                       // the darker part: the gap to the next finger can be narrow
   const half = (median(v.slice(Math.max(0, k - 28), Math.max(1, k - 12))) + table) / 2;
@@ -295,7 +295,7 @@ function judgeSidePose(pose, frames, flatOf, span) {
   const bad = (why, fine = []) => ({ok: false, why, got, fine}), of = key => { const v = frames.map(fr => fr[key]).filter(x => x != null); return v.length ? median(v) : null; };
   if (pose === 'flat') {
     const lost = need.filter(f => !got[f]);
-    if (lost.length) return bad(`ไม่เห็นขอบ${lost.map(f => TH[f]).join(' ')} · ต้องเห็นทั้งมือในกรอบ นิ้วไม่ติดกัน บนโต๊ะสีเข้ม`);
+    if (lost.length) return bad(`ไม่เห็นขอบ${lost.map(f => TH[f]).join(' ')} · ต้องเห็นทั้งมือในกรอบ นิ้วไม่ติดกัน บนโต๊ะสีเข้ม ถ้าภาพดูฟุ้งให้เช็ดเลนส์กล้อง`);
     if (Math.max(...need.map(f => got[f].shake)) > SIDE_SHAKE) return bad('มือหรือมือถือขยับ · ถือนิ่ง ๆ แล้วถ่ายใหม่');
     return {ok: true, got, fine: need};
   }
@@ -305,8 +305,10 @@ function judgeSidePose(pose, frames, flatOf, span) {
   const wrong = f => {
     const g = got[f], name = TH[f], n = g ? g.w.filter(x => x != null).length : 0;
     if (fan && !g) return f === 'ring' ? 'ไม่เห็นนิ้วนางแยกจากนิ้วกลาง · พับนิ้วนางลงมาอีก ให้อยู่ระหว่างนิ้วกลางกับนิ้วก้อย' : 'ไม่เห็นนิ้วก้อย · พับนิ้วก้อยจากโคนนิ้วไปทางซ้ายให้เกือบเป็นมุมฉาก อย่าให้นิ้วโป้งบัง';
-    if (n >= 4 && n < 8) return `นิ้วอื่นบัง${name} · ${fan ? 'กางนิ้วให้ห่างกันอีก และเก็บนิ้วโป้งลงมาทางข้อมือ' : `งอนิ้วอื่นให้ลึกขึ้น หรือเหยียด${name}ออกมาอีก`}`;
-    if (n < 8) return `หาขอบ${name}ไม่เจอ · ให้นิ้วชี้ขึ้นขอบบนจอ อยู่ในกรอบ บนโต๊ะสีเข้ม`;
+    const enough = f === 'thumb' ? 6 : 8;                              // the thumb lies on the fist, its outline ends sooner
+    if (f === 'thumb' && n >= 4 && n < enough) return 'เห็นนิ้วโป้งแค่ช่วงปลาย · เหยียดนิ้วโป้งไปข้างหน้าให้พ้นกำปั้น';
+    if (n >= 4 && n < enough) return `นิ้วอื่นบัง${name} · ${fan ? 'กางนิ้วให้ห่างกันอีก และเก็บนิ้วโป้งลงมาทางข้อมือ' : `งอนิ้วอื่นให้ลึกขึ้น หรือเหยียด${name}ออกมาอีก`}`;
+    if (n < enough) return `หาขอบ${name}ไม่เจอ · ให้นิ้วชี้ขึ้นขอบบนจอ อยู่ในกรอบ บนโต๊ะสีเข้ม`;
     if (g.shake > SIDE_SHAKE) return 'นิ้วหรือมือถือขยับ · ถือนิ่ง ๆ แล้วถ่ายใหม่';
     // without the flat hand nobody can tell which side this is, and a width would pass for a thickness
     const flat = flatOf(f);

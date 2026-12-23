@@ -273,8 +273,8 @@ def simulated():
                 off['est'] += [s[k]['thickness'] - float(thickness(f, s[k]['at'], hand)) for k in ('base', 'mid') if s.get(k) and s[k]['thickness'] is not None]
             bad, most = [p for p in side['poses'] if not p['ok']], {k: max(map(abs, v), default=99) for k, v in off.items()}
             lim = 0.5 if roll == 0 else 1.1            # the fingers' height is not measured: here up to 5 mm off, on top of the turn
-            # base and middle can lie beyond the last spot seen: worked out from the ratio there, so a little worse
-            check(f'{name} hand, turned {roll}°: every pose taken, every spot within {lim} mm', not bad and len(off['est']) == 9 and max(most['thickness'], most['width'], most['est'] - 0.2) < lim,
+            # base and middle can lie beyond the last spot seen: worked out from the ratio there, so a little worse; so is a width in the narrow gap at a finger's base
+            check(f'{name} hand, turned {roll}°: every pose taken, every spot within {lim} mm', not bad and len(off['est']) == 9 and max(most['thickness'], most['est'] - 0.2, most['width'] - 0.1) < lim,
                   ', '.join(f'{k} {np.mean(off[k]):+.2f} mean, {most[k]:.2f} most ({len(off[k])})' for k in off) + (f' refused: {bad}' if bad else ''))
             empty = pg.evaluate("() => [...document.querySelectorAll('#tb tr[data-v=\"\"]')].filter(r => r.getClientRects().length).length")
             check('   the page shows only rows with a value, no page errors', not pg.errors and empty == 0, pg.errors or (empty and f'{empty} empty rows'))

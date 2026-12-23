@@ -274,8 +274,14 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
      middle straight, ring half and little almost a right angle bent at the knuckles. Tried by the owner in version 9 (10 shots): 8
      usable, in the other two the thumb or the middle finger hides one. Ring seen to 40-57 mm, little to 47 mm (before: 28 and 25-37),
      both middle joints measured; over the 8 shots sd 0.1-0.4 mm, and the ring finger's first 25 mm within 0.2 mm of the straight pose.
-     **Open:** the base of ring and middle is still worked out from the ratio; the index finger's base differed by up to 2.2 mm between two
-     sets (the first 50 mm by less than 1); heights and bars come from one hand; thickness against a reference: not done.
+     First recording with version 10 (2026-12-23, two sets): index, middle and fan taken at the first try both times; the flat hand was
+     refused 4 times because of a smudged lens (the glow filled the gaps between the fingers; fixed in version 11), the thumb twice for a
+     bar too high (also 11). Over three recordings of one day the middle joints agree within 1.0 mm (index) and 0.2-0.5 (others).
+     Circumference at the finger base against the owner's tape of 2026-12-10, worked back from the ratios beside `CIRC_K` (so about 1 mm
+     unsure): side view +2.8 index, -2.2 middle, +0.9 ring, +1.3 little; from the width alone -1.8, -5.4, -0.5, +0.3. So it is better for the
+     middle finger, worse for the index (its outline takes in the skin fold at the base), **not proven better on the whole**.
+     **Open:** tape at the base and the middle joint of every finger, taken now; the base of ring and middle is still worked out
+     from the ratio; the thumb's width is seen for 20-25 mm only, so no thumb circumference; heights and bars come from one hand.
      The app with the side view is version 9 and later (branch `mos/test-tape-thickness` = 8.1 + `mos/finger-thickness`, a test build: do
      not merge it); version 8.1 lacks the screen.
   5. `CIRC_K` comes from one hand: more people (tape + scan) are needed.
