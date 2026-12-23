@@ -277,11 +277,16 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
      First recording with version 10 (2026-12-23, two sets): index, middle and fan taken at the first try both times; the flat hand was
      refused 4 times because of a smudged lens (the glow filled the gaps between the fingers; fixed in version 11), the thumb twice for a
      bar too high (also 11). Over three recordings of one day the middle joints agree within 1.0 mm (index) and 0.2-0.5 (others).
-     Circumference at the finger base against the owner's tape of 2026-12-10, worked back from the ratios beside `CIRC_K` (so about 1 mm
-     unsure): side view +2.8 index, -2.2 middle, +0.9 ring, +1.3 little; from the width alone -1.8, -5.4, -0.5, +0.3. So it is better for the
-     middle finger, worse for the index (its outline takes in the skin fold at the base), **not proven better on the whole**.
-     **Open:** tape at the base and the middle joint of every finger, taken now; the base of ring and middle is still worked out
-     from the ratio; the thumb's width is seen for 20-25 mm only, so no thumb circumference; heights and bars come from one hand.
+     **Against the owner's tape (2026-12-23, base and middle segment of four fingers, to 1 mm; `scans/tape.txt`)** three faults came out,
+     fixed in version 11 for reasons of their own, not by fitting: the edge was taken half way in the stored numbers instead of
+     half way in light (each edge 0.2 mm too far out); index and middle stand 4-6 mm higher than assumed (the takes where LiDAR sees
+     them); a hidden base was guessed with the ratio near the tip, though the ratio grows towards the base (now its trend: 1.2 mm
+     off instead of 1.6 when the last 10 mm of fingers seen that far are hidden). Circumference, app minus tape, last recording:
+     middle segment +2.7 index, 0.0 middle, +1.0 ring, +1.1 little (mean size 1.2; from the width alone about 2.3); base +3.8, +1.2, -0.4,
+     +1.7 (1.8; from the width alone 0, -2.4, -3.8, +1.5: 1.9). So the side view helps at the middle segment and **not on average at the
+     base**. The tape itself moved up to about 3 mm at the base since 2026-12-10, so it cannot settle less than that.
+     **Open:** the index finger reads 3-4 mm too much at both spots, cause not known (its thickness changes 2 mm over 5 mm of length there; it may
+     be turned a little); no thumb circumference (the thumb's width is seen for 20-25 mm only); heights and bars come from one hand.
      The app with the side view is version 9 and later (branch `mos/test-tape-thickness` = 8.1 + `mos/finger-thickness`, a test build: do
      not merge it); version 8.1 lacks the screen.
   5. `CIRC_K` comes from one hand: more people (tape + scan) are needed.

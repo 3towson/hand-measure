@@ -2564,15 +2564,19 @@ const SIDE_SHAKE = 0.6;       // sd (mm) of one spot over the frames of a pose; 
 // 0.6 mm (sd) with LiDAR's height and by 0.2 with this one. 10 mm off in height is about 0.4 mm of thickness. SIDE_FAN: the
 // same in the fan, where the knuckles stand one above the other. From the takes where LiDAR did see the finger; the ring finger
 // comes out the same (within 0.2 mm) in the fan and held straight.
-const SIDE_HEIGHT = {index: 0.90, middle: 0.66, ring: 0.41, little: 0.16}, SIDE_FAN = {ring: 0.58, little: 0.30}, SIDE_SPAN = 61;
+const SIDE_HEIGHT = {index: 0.95, middle: 0.75, ring: 0.41, little: 0.16}, SIDE_FAN = {ring: 0.58, little: 0.30}, SIDE_SPAN = 61;
 // Thickness over width near the fingertip (7.5-17.5 mm from it): a pose that shows the nail gives the finger's width, so
 // both are the same size. One hand so far: right poses 0.85-0.89 (little finger 0.92-0.97), wrong ones 0.92-1.02 (1.08-1.17).
 // Between SIDE_MAYBE and SIDE_NAIL the fist decides: standing on its edge it was 59-72 mm high, lying 49-53. The thumb is
 // nearly as thick as it is wide and lies on the fist, where LiDAR is good.
-const SIDE_NAIL = {index: 0.95, middle: 0.95, ring: 0.95, little: 0.985, thumb: 0.97}, SIDE_MAYBE = 0.90;
+const SIDE_NAIL = {index: 0.95, middle: 0.95, ring: 0.95, little: 0.985, thumb: 0.97}, SIDE_MAYBE = 0.91;
 const SIDE_LYING = 0.92, SIDE_LIFTED = 1.4;                          // the fist's height over the span: below the one it lies, above the other it is off the table
 
-// Distance (px) from p along the unit vector d to where the red channel falls half way from skin to table, or null.
+// A picture stores brightness curved (sRGB); light itself adds up straight.
+const toLight = x => ((x / 255 + 0.055) / 1.055) ** 2.4, fromLight = x => 255 * (1.055 * x ** (1 / 2.4) - 0.055);
+// Distance (px) from p along the unit vector d to where the light in the red channel falls half way from skin to table, or
+// null. Half way in light, not in the stored numbers: a blurred edge lets half the light through at the edge itself, and half
+// the stored number lies about 0.2 mm farther out (found 2026-12-23: every circumference came out 1-2 mm above the tape).
 // Needs a dark, plain table.
 function sideEdge(img, W, H, p, d, reach) {
   const v = [];
@@ -2584,7 +2588,7 @@ function sideEdge(img, W, H, p, d, reach) {
   const skin = median(v.slice(0, 16)), k = v.findIndex(x => x < 0.55 * skin);        // a smudged lens lights up the gap between two fingers to half the skin's level
   if (skin < 60 || k < 8) return null;
   const table = pct(v.slice(k, k + 36), 25);                       // the darker part: the gap to the next finger can be narrow
-  const half = (median(v.slice(Math.max(0, k - 28), Math.max(1, k - 12))) + table) / 2;
+  const half = fromLight((toLight(median(v.slice(Math.max(0, k - 28), Math.max(1, k - 12)))) + toLight(table)) / 2);
   let c = Math.max(0, k - 16);
   while (c < v.length && v[c] >= half) c++;
   if (c === v.length) return null;
@@ -2873,7 +2877,8 @@ function sideAt(profile, s, past) {
 //    fingers: {index: {width: [mm at each `at`, or null], thickness: [...], ratio, base: {at, width, thickness, est}, mid: {...}, sets, spread}}}
 // base and mid are the spots of index_width and index_width2 in a scan. ratio: thickness over width at the last 3 spots
 // where both were seen. est: the side view does not reach that spot (curled neighbours hide it), so the thickness there
-// is ratio times the width. spread: the largest difference between the sets at one spot. A refused pose gives nothing.
+// is worked out from the width: a finger gets thicker for its width towards the base, so the ratio goes on as over the last
+// 20 mm seen, up to 1.1 (hiding the last 10 mm of fingers seen that far: 1.2 mm off on average, 1.6 with the ratio kept). spread: the largest difference between the sets at one spot. A refused pose gives nothing.
 function summarizeSide(frames) {
   const groups = new Map();
   for (const fr of frames) {                                       // a pose taken again replaces its earlier take
@@ -2900,11 +2905,14 @@ function summarizeSide(frames) {
     out.spread = own.length > 1 ? Math.max(0, ...SIDE_AT.map((_, k) => own.every(p => p[k] != null) ? Math.max(...own.map(p => p[k])) - Math.min(...own.map(p => p[k])) : 0)) : null;
     const both = SIDE_AT.map((_, k) => k).filter(k => SIDE_AT[k] >= 15 && out.width && out.thickness && out.width[k] != null && out.thickness[k] != null).slice(-3);
     out.ratio = both.length === 3 ? mean(both.map(k => out.thickness[k] / out.width[k])) : null;
+    const late = SIDE_AT.map((_, k) => k).filter(k => both.length === 3 && SIDE_AT[k] >= SIDE_AT[both[2]] - 20 && k <= both[2] && out.width[k] != null && out.thickness[k] != null);
+    const trend = both.length === 3 && SIDE_AT[both[2]] >= 40 ? fitLine(late.map(k => SIDE_AT[k]), late.map(k => out.thickness[k] / out.width[k])) : null;
+    const ratioAt = s => trend ? Math.max(out.ratio, Math.min(1.1, trend[0] + trend[1] * s)) : out.ratio;
     for (const spot of ['base', 'mid']) {
       const at = flats.length && flats[0].got[f].spots[spot] != null ? mean(flats.map(g => g.got[f].spots[spot])) : null;
       if (at == null) continue;
       const width = sideAt(out.width, at, 8), t = sideAt(out.thickness, at, 2.5), est = t == null && width != null && out.ratio != null;
-      out[spot] = {at, width, thickness: est ? width * out.ratio : t, est};
+      out[spot] = {at, width, thickness: est ? width * ratioAt(at) : t, est};
     }
     fingers[f] = out;
   }
@@ -2924,7 +2932,7 @@ function applySide(sum, side) {
     for (const [spot, wide, key] of [['base', '_width', '_thickness'], ['mid', '_width2', '_thickness2']]) {
       const at = s[spot], w = sum[f + wide];
       if (at && at.thickness != null && !at.est) put(f + key, at.thickness, 'วัดจากภาพด้านข้าง');
-      else if (at && s.ratio != null && w) put(f + key, s.ratio * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้');
+      else if (at && s.ratio != null && w) put(f + key, (at.est ? at.thickness / at.width : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้');
     }
     const w = f === 'thumb' && !(s.base && s.base.width != null) ? null : sum[f + '_width'], t = sum[f + '_thickness'];
     if (w && t && t.how) put(f + '_circ', ramanujan(w.median / 2, t.median / 2), 'คิดจากความกว้างกับความหนาที่วัดจากด้านข้าง');

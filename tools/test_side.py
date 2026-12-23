@@ -118,7 +118,7 @@ import numpy as np  # noqa: E402
 W, H, DW, DH = 1920, 1440, 256, 192
 K = [1467.0, 1467.0, 958.0, 719.0]
 SHAPE = ([0, 1, 3, 6, 10, 15, 25, 35, 46, 56, 90], [0, .38, .58, .72, .80, .84, .88, .92, 1.0, .97, 1.0])      # width along a finger
-RATIO = ([0, 10, 15, 25, 46, 90], [.74, .76, .80, .85, .91, .94])                                             # thickness / width
+RATIO = ([0, 10, 15, 25, 35, 45, 55, 65, 90], [.74, .85, .88, .88, .93, .96, 1.04, 1.09, 1.10])                # thickness / width, about as on the first real hand
 
 
 def width(f, s, hand):
@@ -167,7 +167,8 @@ class Scene:
         from PIL import Image, ImageFilter
         soft = np.asarray(Image.fromarray((self.skin * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))).astype(float)[..., None] / 255
         noise = self.rng.normal(0, 3, (H, W, 1))
-        rgb = np.clip(soft * np.array([196., 148, 122]) + (1 - soft) * np.array([22., 24, 28]) + noise, 0, 255).astype(np.uint8)
+        light, back = (lambda c: ((np.array(c) / 255 + .055) / 1.055) ** 2.4), (lambda x: 255 * (1.055 * x ** (1 / 2.4) - .055))     # a lens blurs light, not the stored numbers
+        rgb = np.clip(back(soft * light([196., 148, 122]) + (1 - soft) * light([22., 24, 28])) + noise, 0, 255).astype(np.uint8)
         b = io.BytesIO(); Image.fromarray(rgb).save(b, 'JPEG', quality=92)
         z = np.asarray(Image.fromarray(self.z.astype(np.float32)).resize((DW, DH), Image.BILINEAR))
         z = z * (1 + self.rng.normal(0, 0.003)) + self.rng.normal(0, 1.0, z.shape)          # one distance error per frame, and speckle
@@ -180,7 +181,7 @@ def px(p):
 
 
 FLAT_BOX, BOX = [[460, 1100], [460, 340], [1536, 340], [1536, 1100]], [[420, 900], [420, 540], [1100, 540], [1100, 900]]
-TOP = {'index': 57, 'middle': 41, 'ring': 25, 'little': 10, 'thumb': 78}                  # height of a finger's centre, hand on its edge
+TOP = {'index': 60, 'middle': 47, 'ring': 25, 'little': 10, 'thumb': 78}                  # height of a finger's centre, hand on its edge
 
 
 def flat_frame(hand, rng, k, files, dist):
@@ -220,7 +221,7 @@ def pose_frame(hand, f, rng, k, files, dist, roll, lost=False):
     a, b = (lambda s: thickness(f, s, hand)), (lambda s: width(f, s, hand))
     sc.tube(tip, d, 95, a, b, roll, lost=lost or f == 'little')
     sc.tube(tip + [57, 12, 20], [1, 0.1, 0], 60, lambda s: 0 * s + 34, lambda s: 0 * s + 20, lost=lost or f == 'little')   # curled neighbours, a little lower
-    high = (66 if abs(roll) < 45 or f == 'thumb' else 50) * big               # the fist: on its edge, or lying
+    high = (76 if abs(roll) < 45 or f == 'thumb' else 50) * big               # the fist: on its edge, or lying
     sc.tube([tip[0] + 84, tip[1] + 6, dist - high / 2], [1, 0, 0], 120, lambda s: 0 * s + 70 * big, lambda s: 0 * s + high)
     return sc.frame({'pose': f, 'box': BOX, 'lmc': []}, k, files)
 
@@ -273,8 +274,9 @@ def simulated():
                 off['est'] += [s[k]['thickness'] - float(thickness(f, s[k]['at'], hand)) for k in ('base', 'mid') if s.get(k) and s[k]['thickness'] is not None]
             bad, most = [p for p in side['poses'] if not p['ok']], {k: max(map(abs, v), default=99) for k, v in off.items()}
             lim = 0.5 if roll == 0 else 1.1            # the fingers' height is not measured: here up to 5 mm off, on top of the turn
-            # base and middle can lie beyond the last spot seen: worked out from the ratio there, so a little worse; so is a width in the narrow gap at a finger's base
-            check(f'{name} hand, turned {roll}°: every pose taken, every spot within {lim} mm', not bad and len(off['est']) == 9 and max(most['thickness'], most['est'] - 0.2, most['width'] - 0.1) < lim,
+            # base and middle can lie beyond the last spot seen: guessed from the ratio's trend there (1.2 mm off on average on
+            # real fingers), so a wider limit; and a width in the narrow gap at a finger's base is a little worse
+            check(f'{name} hand, turned {roll}°: every pose taken, every spot within {lim} mm', not bad and len(off['est']) == 9 and max(most['thickness'], most['width'] - 0.1) < lim and most['est'] < 2,
                   ', '.join(f'{k} {np.mean(off[k]):+.2f} mean, {most[k]:.2f} most ({len(off[k])})' for k in off) + (f' refused: {bad}' if bad else ''))
             empty = pg.evaluate("() => [...document.querySelectorAll('#tb tr[data-v=\"\"]')].filter(r => r.getClientRects().length).length")
             check('   the page shows only rows with a value, no page errors', not pg.errors and empty == 0, pg.errors or (empty and f'{empty} empty rows'))
@@ -326,9 +328,9 @@ def simulated():
         t = float(thickness('index', good['fingers']['index']['base']['at'], true_hand))
         check('in a scan: hand length and width untouched', (v['hand_length'], v['hand_width'], v['index_width']) == (185, 85, 18.6))
         check('in a scan: thickness of the base and the middle, circumference between those of round fingers of either size',
-              abs(v['index_thickness'] - t) < 0.5 and v['index_thickness2'] < 18 and np.pi * v['index_thickness'] < v['index_circ'] < np.pi * 18.6, v)
+              abs(v['index_thickness'] - t) < 1.5 and v['index_thickness2'] < 18 and np.pi * min(v['index_thickness'], 18.6) < v['index_circ'] < np.pi * max(v['index_thickness'], 18.6), v)
         shape = r['shape']['index']
-        check('in the 3D hand\'s shape: thickness next to the widths, the rest kept', shape['length'] == 75 and shape['widths'] == [[5, 13]] and shape['thickness'][0][0] == 5 and .7 < shape['ratio'] < 1 and r['shape']['thumb']['widths'])
+        check('in the 3D hand\'s shape: thickness next to the widths, the rest kept', shape['length'] == 75 and shape['widths'] == [[5, 13]] and shape['thickness'][0][0] == 5 and .7 < shape['ratio'] < 1.2 and r['shape']['thumb']['widths'])
         r = pg.evaluate(put, [good, False])['sum']
         check('thumb pose left out: no circumference from its thickness alone', 'thumb_circ' not in r and r['thumb_width']['median'] == 17)
         pg.close()
