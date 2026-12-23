@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>มือ 3D จากค่าที่วัด</title>
+<link rel="stylesheet" href="web/style.css">
+<style>
+.view3d{width:100%;aspect-ratio:1/1;max-height:78vh;touch-action:none;cursor:grab}
+.views{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-top:10px}
+.views .btn{color:inherit;border-color:#3d6657;padding:10px 14px;min-height:44px}
+.views label{display:flex;gap:8px;align-items:center;min-height:44px}.views input{accent-color:var(--yel)}
+</style>
+<script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header><div class="wrap" style="padding:0">
+<h1>มือ 3D จากค่าที่วัด</h1>
+<p>มือขวาที่ปั้นจากตัวเลขของคุณเอง ไม่ใช่มือสำเร็จรูป เปลี่ยนค่าไหน มือเปลี่ยนตามทันที ทุกอย่างคำนวณในเครื่องนี้</p>
+<p><a href="index.html">กลับไปหน้าวัดมือ</a></p>
+</div></header>
+<main class="wrap">
+<section class="res" id="hand3d">
+<div class="shot">
+<canvas id="view" class="view3d" aria-label="มือ 3D ลากเพื่อหมุน"></canvas>
+<div class="views" id="views">
+<button class="btn ghost" type="button" data-view="back">หลังมือ</button>
+<button class="btn ghost" type="button" data-view="palm">ฝ่ามือ</button>
+<button class="btn ghost" type="button" data-view="thumb">ด้านนิ้วโป้ง</button>
+<button class="btn ghost" type="button" data-view="little">ด้านนิ้วก้อย</button>
+<label>งอนิ้ว <input type="range" id="bend" min="0" max="100" value="0"></label>
+</div>
+<p class="cap" id="viewNote" role="status">ลากเพื่อหมุน เลื่อนล้อเมาส์หรือใช้สองนิ้วเพื่อซูม · ตาราง 1 ช่อง = 10 มม.</p>
+</div>
+<div>
+<div class="step" style="margin-top:0">
+<h2>ใช้ค่ามือของใคร</h2>
+<p class="note" id="whose" role="status"></p>
+<div class="pick"><label class="btn" for="handFile" tabindex="0">เปิดไฟล์ค่ามือ (.json)</label><input type="file" id="handFile" accept=".json,application/json"></div>
+<p class="err" id="handErr" aria-live="polite"></p>
+</div>
+<div class="step" style="padding:10px 14px">
+<table><thead><tr><th>มม.</th><th>ค่าที่ใส่</th><th class="v">บนมือ 3D</th><th class="v">ต่าง</th></tr></thead><tbody id="sizes"></tbody></table>
+<p class="note"><span class="est">~</span> = ค่าประมาณจากสัดส่วนมือทั่วไป ไม่ได้วัด · ความกว้างและความหนานิ้วเป็นค่าที่กลางท่อนกลางของนิ้ว (นิ้วโป้งที่กลางท่อนปลาย) · "บนมือ 3D" วัดจากผิวมือที่ปั้นเสร็จแล้ว</p>
+</div>
+</div>
+</section>
+</main>
+<script src="web/measure.js"></script>
+<script src="web/hand3d.js"></script>
+<script type="module" src="web/hand3d_page.js"></script>
+</body>
+</html>
