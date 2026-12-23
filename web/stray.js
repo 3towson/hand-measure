@@ -251,9 +251,17 @@ async function run(file) {
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n') + `\nversion\t${VERSION}`;
   window.__result = {version: VERSION, source: 'scan', summary: sum, shape, frames: results.length, checked, dist, rejects, up,
     per: results.map(r => ({k: r.k, d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), L: r.m.hand_length && +r.m.hand_length.toFixed(1), M: r.m.middle_length && +r.m.middle_length.toFixed(1), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1), w: r.m.middle_width && +r.m.middle_width.toFixed(2)}))};
+  offer3d(window.__result);
   $('out').style.display = 'block';
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
   URL.revokeObjectURL(video.src);
+}
+
+// Hands the values to hand3d.html through this tab's own storage, and shows the way there. No values: hides it again.
+function offer3d(r) {
+  try { if (r) sessionStorage.setItem('hand', JSON.stringify({version: r.version, source: r.source, summary: r.summary, shape: r.shape})); else sessionStorage.removeItem('hand'); }
+  catch (e) { r = null; }                                    // storage switched off in this browser
+  $('to3d').hidden = !r;
 }
 
 $('file').addEventListener('change', e => {
