@@ -65,7 +65,7 @@ def side_of(messages):
 
 def show(side):
     for p in side['poses']:
-        extra = ''.join(f'  {k} {p[k]:.2f}' for k in ('ratio', 'near') if p.get(k) is not None)
+        extra = ''.join(f'  {k} {p[k]:.2f}' for k in ('ratio',) if p.get(k) is not None)
         print(f"   set {p['set']} {p['pose']:7s} {'ok     ' if p['ok'] else 'REFUSED'}{extra}  {p['why']}")
     cols = [k for k in range(len(side['at'])) if side['at'][k] % 5 == 0 and side['at'][k] <= 70]
     print('   mm from the tip  ' + ' '.join(f"{side['at'][k]:5.0f}" for k in cols) + '    base        middle     sets differ')
@@ -179,7 +179,7 @@ def px(p):
 
 
 FLAT_BOX, BOX = [[460, 1100], [460, 340], [1536, 340], [1536, 1100]], [[420, 900], [420, 540], [1100, 540], [1100, 900]]
-TOP = {'index': 66, 'middle': 48, 'ring': 29, 'little': 7.5, 'thumb': 78}                 # height of a finger's centre, hand on its edge
+TOP = {'index': 57, 'middle': 41, 'ring': 25, 'little': 10, 'thumb': 78}                  # height of a finger's centre, hand on its edge
 
 
 def flat_frame(hand, rng, k, files, dist):
@@ -202,16 +202,18 @@ def flat_frame(hand, rng, k, files, dist):
 def pose_frame(hand, f, rng, k, files, dist, roll, lost=False):
     """Hand on its little-finger edge. roll 0 is a true side view, 90 the nail (for the thumb the other way round)."""
     sc = Scene(dist, rng.uniform(-3, 3), rng)
-    tip = np.array([-70 + rng.uniform(-8, 8), rng.uniform(-6, 6), dist - TOP[f]]); d = np.array([1, rng.uniform(-.15, .15), rng.uniform(-.12, .12) if f != 'little' else 0])
+    big = hand['index'] / 19                                            # the fist and the fingers' heights grow with the hand
+    tip = np.array([-70 + rng.uniform(-8, 8), rng.uniform(-6, 6), dist - TOP[f] * big + rng.uniform(-5, 5)]); d = np.array([1, rng.uniform(-.15, .15), rng.uniform(-.12, .12) if f != 'little' else 0])
     a, b = (lambda s: thickness(f, s, hand)), (lambda s: width(f, s, hand))
     sc.tube(tip, d, 95, a, b, roll, lost=lost or f == 'little')
     sc.tube(tip + [57, 12, 20], [1, 0.1, 0], 60, lambda s: 0 * s + 34, lambda s: 0 * s + 20, lost=lost or f == 'little')   # curled neighbours, a little lower
-    sc.tube(tip + [84, 6, 8], [1, 0, 0], 120, lambda s: 0 * s + 70, lambda s: 0 * s + 24, lost=lost or f == 'little')
+    high = (66 if abs(roll) < 45 or f == 'thumb' else 50) * big               # the fist: on its edge, or lying
+    sc.tube([tip[0] + 84, tip[1] + 6, dist - high / 2], [1, 0, 0], 120, lambda s: 0 * s + 70 * big, lambda s: 0 * s + high)
     return sc.frame({'pose': f, 'box': BOX, 'lmc': []}, k, files)
 
 
 def recording(hand, seed, roll=0.0, wrong=None, dist=300):
-    """wrong: {pose: 'lost' (LiDAR), 'shaky', or the angle it is turned by}, the other poses at `roll`."""
+    """wrong: {pose: 'lost' (LiDAR does not see the finger), 'shaky', or the angle it is turned by}, the other poses at `roll`."""
     rng, files, frames = np.random.default_rng(seed), {}, []
     for pose in ['flat'] + FINGERS:
         fault = (wrong or {}).get(pose)
@@ -255,7 +257,7 @@ def simulated():
                     off[dim] += [v - float(true(f, at, hand)) for at, v in zip(side['at'], s[dim] or []) if v is not None and at < 70]
                 off['est'] += [s[k]['thickness'] - float(thickness(f, s[k]['at'], hand)) for k in ('base', 'mid') if s.get(k) and s[k]['thickness'] is not None]
             bad, most = [p for p in side['poses'] if not p['ok']], {k: max(map(abs, v), default=99) for k, v in off.items()}
-            lim = 0.5 if roll == 0 else 0.7
+            lim = 0.5 if roll == 0 else 1.1            # the fingers' height is not measured: here up to 5 mm off, on top of the turn
             check(f'{name} hand, turned {roll}°: every pose taken, every spot within {lim} mm', not bad and len(off['est']) == 9 and max(most.values()) < lim,
                   ', '.join(f'{k} {np.mean(off[k]):+.2f} mean, {most[k]:.2f} most ({len(off[k])})' for k in off) + (f' refused: {bad}' if bad else ''))
             empty = pg.evaluate("() => [...document.querySelectorAll('#tb tr[data-v=\"\"]')].filter(r => r.getClientRects().length).length")
@@ -282,10 +284,12 @@ def simulated():
 
         files, _ = faults.result()
         pg = e.page(files); side = side_of(e.run(pg)); pg.close()
-        for name, what, word in (('index', 'turned 75°, nearly the nail', 'เล็บ'), ('middle', 'LiDAR loses a raised finger', 'LiDAR'), ('ring', 'the finger moves', 'ขยับ'), ('thumb', 'the thumb from its side', 'ด้านข้าง')):
+        for name, what, word in (('index', 'turned 75°, nearly the nail', 'เล็บ'), ('ring', 'the finger moves', 'ขยับ'), ('thumb', 'the thumb from its side', 'ด้านข้าง')):
             p = pose(side, name)
             check(f'{what}: refused', not p['ok'] and word in p['why'], p['why'] if word not in p['why'] else '')
-        check('   the little finger is still measured, the others are not', side['fingers']['little']['thickness'] is not None and not any(side['fingers'][f]['thickness'] for f in FINGERS[:3]))
+        off = [v - float(thickness('middle', at, HANDS['middle'])) for at, v in zip(side['at'], side['fingers']['middle']['thickness'] or []) if v is not None and at < 70]
+        check('LiDAR does not see a raised finger: measured all the same', len(off) > 8 and max(map(abs, off)) < 0.5, off and f'{max(map(abs, off)):.2f} most')
+        check('   the little finger is still measured, the refused ones are not', side['fingers']['little']['thickness'] is not None and not any(side['fingers'][f]['thickness'] for f in ('index', 'ring')))
 
         files, man = dict(right[0]), {**right[1], 'frames': [f for f in right[1]['frames'] if f['pose'] != 'flat']}
         files['manifest.json'] = json.dumps(man).encode()
@@ -294,14 +298,14 @@ def simulated():
 
         # into a scan of the same hand: made-up values of a scan
         pg = e.page({})
-        put = """([side, seen]) => { const v = x => ({median: x, p25: x, p75: x, n: 9}), sum = {hand_length: v(185), hand_width: v(85), index_width: v(19), index_width2: v(18), index_thickness: v(18.6), thumb_width: v(17)};
+        put = """([side, seen]) => { const v = x => ({median: x, p25: x, p75: x, n: 9}), sum = {hand_length: v(185), hand_width: v(85), index_width: v(18.6), index_width2: v(18), index_thickness: v(18.6), thumb_width: v(17)};
           if (!seen) { side.fingers.thumb.width = null; side.fingers.thumb.base.width = null; }
           const shape = addSideShape({index: {length: 75, widths: [[5, 13]], from: {length: 'scan'}}}, side); return {sum: applySide(sum, side), shape}; }"""
         r = pg.evaluate(put, [good, True]); v = {k: x and x['median'] for k, x in r['sum'].items() if not k.startswith('_')}
         t = float(thickness('index', good['fingers']['index']['base']['at'], true_hand))
-        check('in a scan: hand length and width untouched', (v['hand_length'], v['hand_width'], v['index_width']) == (185, 85, 19))
+        check('in a scan: hand length and width untouched', (v['hand_length'], v['hand_width'], v['index_width']) == (185, 85, 18.6))
         check('in a scan: thickness of the base and the middle, circumference between those of round fingers of either size',
-              abs(v['index_thickness'] - t) < 0.5 and v['index_thickness2'] < 18 and np.pi * v['index_thickness'] < v['index_circ'] < np.pi * 19, v)
+              abs(v['index_thickness'] - t) < 0.5 and v['index_thickness2'] < 18 and np.pi * v['index_thickness'] < v['index_circ'] < np.pi * 18.6, v)
         shape = r['shape']['index']
         check('in the 3D hand\'s shape: thickness next to the widths, the rest kept', shape['length'] == 75 and shape['widths'] == [[5, 13]] and shape['thickness'][0][0] == 5 and .7 < shape['ratio'] < 1 and r['shape']['thumb']['widths'])
         r = pg.evaluate(put, [good, False])['sum']
