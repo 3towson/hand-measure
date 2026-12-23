@@ -202,10 +202,10 @@ struct ScanView: View {
                 Button {
                     model.nextRound()
                 } label: {
-                    Text("สแกนรอบ \(model.round + 1)").frame(maxWidth: .infinity)
+                    Text(model.lifted ? "สแกนรอบ \(model.round + 1)" : "ยกมือขึ้นก่อน").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!model.handReady || !model.handFits)
+                .disabled(!model.lifted || !model.handReady || !model.handFits)
             } else if model.scanning {
                 Button {
                     model.finish()
