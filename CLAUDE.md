@@ -266,5 +266,6 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
      up to 1.5 mm narrow beside a narrow gap. **Not known yet:** a right pose of index to little on a real hand (none recorded), so whether
      `SIDE_NAIL` (0.94) lets every real side view through; a hand turned 45° still passes and reads 1-2 mm too thick; the
      thickness against a reference. Next: record once with
-     the new screen, then compare the circumference it gives with the tape values.
+     the new screen, then compare the circumference it gives with the tape values. The app with it is version 9 (branch
+     `mos/test-tape-thickness` = 8.1 + `mos/finger-thickness`, a test build: do not merge it); version 8.1 lacks the screen.
   5. `CIRC_K` comes from one hand: more people (tape + scan) are needed.
