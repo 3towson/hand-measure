@@ -11,6 +11,10 @@ struct ErrorsView: View {
                 Text("ยังไม่มีค่าให้เทียบ: เปิดผลสแกน ใส่ชื่อเจ้าของมือ แล้วกรอกขนาดที่วัดจริงในช่อง วัดเอง")
                     .foregroundStyle(.secondary)
             }
+            if older > 0 {
+                Text("มี \(older) สแกนที่คำนวณด้วยเวอร์ชันอื่น ไม่ใช่ \(AppVersion.now): เปิดสแกนนั้นหนึ่งครั้งเพื่อคำนวณใหม่ ก่อนเทียบว่าเวอร์ชันนี้ดีแค่ไหน")
+                    .foregroundStyle(.orange)
+            }
             part("hand_length")
             part("hand_width")
         }
@@ -30,6 +34,9 @@ struct ErrorsView: View {
         .sheet(item: $share) { f in ShareSheet(items: [f.url]) }
         .onAppear { rows = People.rows() }
     }
+
+    /// Scans whose values come from another version than this app: their errors say nothing about this one.
+    private var older: Int { Set(rows.filter { $0.version != AppVersion.now }.map { $0.scan }).count }
 
     @ViewBuilder
     private func part(_ key: String) -> some View {

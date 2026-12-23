@@ -73,6 +73,7 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         case "error":
             // no value from this version: the numbers of an older one must not stay as if they still held
             try? "version\t\(AppVersion.now)".write(to: scanDir.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
+            People.writeCSV()
             onStatus("error: " + text)
         default:
             break

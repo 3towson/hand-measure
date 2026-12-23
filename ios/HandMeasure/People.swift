@@ -12,6 +12,7 @@ enum People {
         let key: String
         let app: Double
         let real: Double
+        let version: String             // of the app that worked the value out; "เก่า" = before 8.1
         var error: Double { app - real }
     }
 
@@ -67,9 +68,10 @@ enum People {
         for scan in ScanStore.list() {
             let person = name(of: scan)
             guard let real = all[person], !person.isEmpty else { continue }
+            let version = ScanStore.version(of: scan) ?? "เก่า"
             for value in ScanStore.values(of: scan) {
                 if let mm = real[value.key], mm > 0 {
-                    out.append(Row(person: person, scan: scan.lastPathComponent, key: value.key, app: value.mm, real: mm))
+                    out.append(Row(person: person, scan: scan.lastPathComponent, key: value.key, app: value.mm, real: mm, version: version))
                 }
             }
         }
@@ -89,7 +91,7 @@ enum People {
     /// One line per value, with a byte order mark so that Excel reads the Thai text.
     static func writeCSV() {
         func quoted(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
-        var lines = ["ชื่อ,สแกน,ค่าที่วัด,แอป (มม.),วัดจริง (มม.),คลาด (มม.),คลาด (%)"]
+        var lines = ["ชื่อ,สแกน,ค่าที่วัด,แอป (มม.),วัดจริง (มม.),คลาด (มม.),คลาด (%),เวอร์ชัน"]
         for r in rows() {
             let cells: [String] = [
                 quoted(r.person),
@@ -99,6 +101,7 @@ enum People {
                 String(format: "%.1f", r.real),
                 String(format: "%.1f", r.error),
                 String(format: "%.1f", r.error / r.real * 100),
+                quoted(r.version),
             ]
             lines.append(cells.joined(separator: ","))
         }
