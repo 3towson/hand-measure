@@ -12,9 +12,10 @@ Run it after every change to a file in web/ or mat/. It puts together, without c
   web/card.js         finds a card pressed on the palm: plane and scale without LiDAR
   web/engine_main.js  reads a scan saved by the app and posts the result to Swift
 The app loads this single file from its bundle (ResultView.swift), so the files are copied in, not linked.
-It also copies index.html's result section into webcam.html, so the two pages show results the same way.
+It also copies index.html's result section into webcam.html, so the two pages show results the same way, and VERSION
+of web/measure.js into ios/project.yml, so the app shows the same number.
 """
-import json, os
+import json, os, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DST = os.path.join(ROOT, 'ios', 'HandMeasure', 'Engine', 'engine.html')
@@ -78,6 +79,17 @@ page = f'''<!DOCTYPE html>
 '''
 open(DST, 'w', encoding='utf-8', newline='\n').write(page)
 print('engine', len(page), '->', os.path.relpath(DST, ROOT))
+
+# the version the app shows (Info.plist) is the one of the measuring code
+version = re.search(r"^const VERSION = '([\d.]+)';$", js, re.M).group(1)
+yml = os.path.join(ROOT, 'ios', 'project.yml')
+text = open(yml, encoding='utf-8', newline='').read()
+new, n = re.subn(r'(CFBundleShortVersionString: ")[^"]*"', lambda m: m.group(1) + version + '"', text)
+if n != 1:
+    raise SystemExit('ios/project.yml: CFBundleShortVersionString not found once')
+if new != text:
+    open(yml, 'w', encoding='utf-8', newline='').write(new)
+print('version', version)
 
 cam = read('webcam.html')
 old = result_section(cam)

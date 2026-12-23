@@ -3,6 +3,12 @@ import ARKit
 import CoreImage
 import ImageIO
 
+/// The version the app shows and writes into every scan, e.g. "8.1" (docs/VERSIONS-TH.md says how good each one is).
+/// It is VERSION of web/measure.js, copied into Info.plist by tools/make_engine.py.
+enum AppVersion {
+    static let now = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+}
+
 /// Where scans live: Documents/Scans/<date>/ (visible in the Files app because UIFileSharingEnabled is on).
 enum ScanStore {
     static var root: URL {
@@ -23,8 +29,16 @@ enum ScanStore {
         guard let text = try? String(contentsOf: dir.appendingPathComponent("result.txt"), encoding: .utf8) else { return nil }
         for line in text.split(separator: "\n") {
             let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
-            if parts.count >= 3, parts[0] == "hand_length", !parts[2].isEmpty { return "ความยาวมือ \(parts[2]) มม." }
+            if parts.count >= 3, parts[0] == "hand_length", !parts[2].isEmpty { return "ความยาวมือ \(parts[2]) มม. · เวอร์ชัน \(version(of: dir) ?? "เก่า")" }
         }
+        return nil
+    }
+
+    /// The version that worked out the saved result ("version\t8.1", its last line); nil for a result from before 8.1.
+    /// Opening a scan works it out again, so this can be newer than the version that took the pictures (manifest "app").
+    static func version(of dir: URL) -> String? {
+        guard let text = try? String(contentsOf: dir.appendingPathComponent("result.txt"), encoding: .utf8) else { return nil }
+        for line in text.split(separator: "\n") where line.hasPrefix("version\t") { return String(line.dropFirst("version\t".count)) }
         return nil
     }
 
@@ -119,6 +133,7 @@ final class ScanWriter {
             guard let self = self else { return }
             let manifest: [String: Any] = [
                 "version": 1,
+                "app": AppVersion.now,
                 "palmUp": palmUp,
                 "device": "iPhone",
                 "image": ["w": self.imageW, "h": self.imageH],
