@@ -1,9 +1,12 @@
 // The page hand3d.html: shows the hand of web/hand3d.js with three.js, and its sizes next to the values that went in.
 // Values come from the measuring page (sessionStorage 'hand', same browser tab only), from a file, or start as a typical hand.
+// In the app (tools/make_engine.py builds ios/HandMeasure/Engine/hand3d.html from this page, <body data-app>) they are those of
+// the scan that is open: scan/hand.json, written with its result (web/engine_main.js).
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 
 const TYPICAL = {hand_length: 185, hand_width: 85};            // the examples of the form on index.html, nobody's hand
+const inApp = 'app' in document.body.dataset;
 let values, hand, typed = null;                                // typed: hand length and width, when that is all we have
 
 // ---- the picture
@@ -66,7 +69,10 @@ $('handFile').addEventListener('change', async e => {
 });
 
 let mine = null;
-try { mine = JSON.parse(sessionStorage.getItem('hand')); } catch (x) { /* no values from the measuring page */ }
-if (!mine || !(mine.source === 'manual' ? manual({hand_length: mine.summary.hand_length.median, hand_width: mine.summary.hand_width.median}, 'ความยาวและความกว้างมือที่คุณกรอก ส่วนนิ้วเป็นค่าประมาณ')
+try { mine = inApp ? await (await fetch('scan/hand.json')).json() : JSON.parse(sessionStorage.getItem('hand')); } catch (x) { /* no values from the measuring page */ }
+if (inApp) {
+  $('viewNote').textContent = 'ลากเพื่อหมุน ใช้สองนิ้วเพื่อซูม · ตาราง 1 ช่อง = 10 มม.';
+  if (!mine || !use(mine, 'ค่าจากสแกนนี้ ลองแก้ตัวเลขในตารางเพื่อดูว่ามือเปลี่ยนอย่างไรได้ ค่าที่แก้ไม่ถูกเก็บ')) $('whose').textContent = 'สแกนนี้ไม่มีความยาวหรือความกว้างมือ จึงปั้นมือ 3D ไม่ได้ ให้สแกนใหม่';
+} else if (!mine || !(mine.source === 'manual' ? manual({hand_length: mine.summary.hand_length.median, hand_width: mine.summary.hand_width.median}, 'ความยาวและความกว้างมือที่คุณกรอก ส่วนนิ้วเป็นค่าประมาณ')
   : use(mine, 'ค่าจากการสแกนที่เพิ่งวัด'))) manual(TYPICAL, 'มือตัวอย่าง ไม่ใช่มือของใคร วัดมือหรือกรอกค่าที่หน้าวัดมือก่อน หรือเปิดไฟล์ค่ามือ');
-look('start');
+if (hand) look('start');

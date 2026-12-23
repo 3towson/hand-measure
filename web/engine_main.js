@@ -174,7 +174,10 @@ async function scanFromFrames(man, file) {
   if (side) window.__result.shape = addSideShape(window.__result.shape || {}, side);
   $('out').style.display = 'block';
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
-  native({type: 'result', text: lastText, meta: $('meta').textContent});
+  // hand: what the app's 3D hand is built from (hand3d.html), only when it can be built
+  const forHand = [...METRICS.map(([k]) => k), '_hl_flat'].filter(k => sum[k] != null).map(k => [k, sum[k]]);
+  native({type: 'result', text: lastText, meta: $('meta').textContent,
+    hand: sum.hand_length && sum.hand_width ? JSON.stringify({version: VERSION, source: window.__result.source, summary: Object.fromEntries(forHand), shape: window.__result.shape}) : ''});
   await window.loadReal();
 }
 // The real sizes (tape or caliper) typed into the table's "วัดเอง" boxes. The app keeps them per person: real.json says

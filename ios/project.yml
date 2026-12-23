@@ -14,11 +14,13 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: HandMeasure
+      - path: ../web/vendor/three            # three.js for the 3D hand, served by the app itself (ResultView.swift)
+        buildPhase: resources
     info:
       path: Support/Info.plist
       properties:
         CFBundleDisplayName: วัดมือ
-        CFBundleShortVersionString: "12.1"
+        CFBundleShortVersionString: "13"
         CFBundleVersion: "1"
         NSCameraUsageDescription: แอปใช้กล้องและ LiDAR เพื่อวัดขนาดมือ ภาพเก็บไว้ในเครื่องนี้เท่านั้น
         UILaunchScreen: {}

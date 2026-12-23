@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 import UIKit
 
-/// Serves the bundled engine page, the files of one scan, whose hand it is (real.json) and that hand's finger thickness
+/// Serves the bundled pages (engine.html, and hand3d.html with three.js), the files of one scan, whose hand it is (real.json) and that hand's finger thickness
 /// from a side recording (thickness.json) under hm://local/.
 final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     let scanDir: URL
@@ -22,8 +22,9 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
         var file: URL?
-        if path == "/engine.html" {
-            file = Bundle.main.url(forResource: "engine", withExtension: "html")
+        if ["/engine.html", "/hand3d.html", "/three.module.min.js", "/OrbitControls.js"].contains(path) {
+            let name = url.deletingPathExtension().lastPathComponent
+            file = Bundle.main.url(forResource: name, withExtension: url.pathExtension)
         } else if path.hasPrefix("/scan/") {
             let name = String(path.dropFirst("/scan/".count))
             if !name.isEmpty, !name.contains("/"), !name.contains("..") { file = scanDir.appendingPathComponent(name) }
@@ -37,6 +38,7 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
         switch ext {
         case "html": mime = "text/html; charset=utf-8"
         case "json": mime = "application/json"
+        case "js": mime = "text/javascript"                        // a module script is refused under any other type
         case "jpg", "jpeg": mime = "image/jpeg"
         default: mime = "application/octet-stream"
         }
@@ -72,6 +74,7 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
             UIPasteboard.general.string = text
         case "result":
             try? text.write(to: scanDir.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
+            keepHand(body["hand"] as? String ?? "")
             People.writeCSV()
             onStatus("done")
         case "side":                                    // finger thickness: a side recording, measured
@@ -84,10 +87,21 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         case "error":
             // no value from this version: the numbers of an older one must not stay as if they still held
             try? "version\t\(AppVersion.now)".write(to: scanDir.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
+            keepHand("")
             People.writeCSV()
             onStatus("error: " + text)
         default:
             break
+        }
+    }
+
+    /// hand.json: the values the 3D hand is built from (HandView). Empty: this scan has none, and an older one must not stay.
+    private func keepHand(_ values: String) {
+        let file = scanDir.appendingPathComponent("hand.json")
+        if values.isEmpty {
+            try? FileManager.default.removeItem(at: file)
+        } else {
+            try? values.write(to: file, atomically: true, encoding: .utf8)
         }
     }
 
@@ -105,6 +119,7 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
 struct EngineWebView: UIViewRepresentable {
     let scanDir: URL
     let bridge: EngineBridge
+    var page = "engine.html"
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -114,7 +129,7 @@ struct EngineWebView: UIViewRepresentable {
         web.navigationDelegate = bridge
         bridge.web = web
         web.isOpaque = false
-        if let url = URL(string: "hm://local/engine.html") { web.load(URLRequest(url: url)) }
+        if let url = URL(string: "hm://local/" + page) { web.load(URLRequest(url: url)) }
         return web
     }
 
@@ -214,9 +229,13 @@ struct ResultView: View {
 
     final class BridgeHolder: ObservableObject {
         var bridge: EngineBridge?
+        @Published var has3D = false        // the scan is measured and has what the 3D hand needs
         func get(_ dir: URL) -> EngineBridge {
             if let b = bridge, b.scanDir == dir { return b }
             let b = EngineBridge(scanDir: dir)
+            b.onStatus = { [weak self] _ in
+                self?.has3D = FileManager.default.fileExists(atPath: dir.appendingPathComponent("hand.json").path)
+            }
             bridge = b
             return b
         }
@@ -239,8 +258,24 @@ struct ResultView: View {
 
     @ViewBuilder private var page: some View {
         if ready {
-            EngineWebView(scanDir: scanURL, bridge: holder.get(scanURL))
-                .ignoresSafeArea(edges: .bottom)
+            VStack(spacing: 0) {
+                EngineWebView(scanDir: scanURL, bridge: holder.get(scanURL))
+                    .ignoresSafeArea(edges: holder.has3D ? Edge.Set() : Edge.Set.bottom)
+                if holder.has3D {
+                    NavigationLink {
+                        HandView(scanURL: scanURL, person: person)
+                    } label: {
+                        Label("ดูมือ 3D", systemImage: "hand.raised.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                }
+            }
+            .ignoresSafeArea(.keyboard, edges: .bottom)             // the button stays below the number pad
         } else {
             VStack(spacing: 12) {
                 ProgressView()
@@ -304,6 +339,20 @@ struct ResultView: View {
             .sheet(item: Binding(get: { shareURL.map { SharedFile(url: $0) } }, set: { shareURL = $0?.url })) { f in
                 ShareSheet(items: [f.url])
             }
+    }
+}
+
+/// The 3D hand built from this scan's values, to turn around (hand3d.html, web/hand3d.js). Nothing leaves the phone.
+struct HandView: View {
+    let scanURL: URL
+    let person: String
+    @StateObject private var holder = ResultView.BridgeHolder()
+
+    var body: some View {
+        EngineWebView(scanDir: scanURL, bridge: holder.get(scanURL), page: "hand3d.html")
+            .ignoresSafeArea(edges: .bottom)
+            .navigationTitle(person.isEmpty ? "มือ 3D" : "มือ 3D ของ \(person)")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 

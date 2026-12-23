@@ -2,7 +2,7 @@
 
     python tools/test_hand3d.py                        # made-up hands, about half a minute
     python tools/test_hand3d.py scans/<hand>.json      # one real hand ({summary, shape}); prints differences only
-    python tools/test_hand3d.py --page                 # also the page hand3d.html (three.js from its CDN: needs the internet)
+    python tools/test_hand3d.py --page                 # also the page hand3d.html, and the app's copy of it (make_engine.py first)
 
 What must hold (E4-01): every size within 2 mm of the value put in; a changed value changes the hand by as much and
 nothing else; the finger proportions follow the values. Also: the surface has no holes, bending keeps a finger's sizes, and
@@ -11,7 +11,7 @@ hands from small to large can be built. Needs playwright, as tools/test_engine.p
 import json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_engine import serve  # noqa: E402
+from test_engine import ROOT, serve  # noqa: E402
 
 LIMIT = 2.0      # mm, the acceptance criterion
 
@@ -117,7 +117,6 @@ def main():
             off = pg.evaluate(BENT, v)
             check(max(x for _, x in off) < 1, f'bending changes a finger by at most {max(x for _, x in off):.2f} mm')
         if '--page' in sys.argv:
-            pg.unroute('**/cdn.jsdelivr.net/**')
             pg.goto(f'http://127.0.0.1:{port}/index.html#manual')
             pg.fill('#mLen', '178')
             pg.fill('#mWid', '80')
@@ -133,6 +132,35 @@ def main():
             check(abs(now['hand_width']['on'] - r['hand_width']['on'] - 5) < 0.5, 'page: hand width +5 makes the hand 5 mm wider')
             check(pg.evaluate("""() => { const c = document.getElementById('view'), t = document.createElement('canvas'); t.width = t.height = 60; const g = t.getContext('2d');
                 document.querySelector('[data-view=back]').click(); g.drawImage(c, 0, 0, 60, 60); const q = g.getImageData(30, 30, 1, 1).data; return q[0] > 120 && q[0] > q[2]; }"""), 'page: the hand is drawn')
+            # the app's page: served as ios/HandMeasure/ResultView.swift does, with the values of the open scan
+            engine, three = os.path.join(ROOT, 'ios', 'HandMeasure', 'Engine'), os.path.join(ROOT, 'web', 'vendor', 'three')
+            made, outside = v, []
+
+            def app(route):
+                name = route.request.url.split('/app/', 1)[1] if '/app/' in route.request.url else None
+                if name == 'scan/hand.json':
+                    return route.fulfill(body=json.dumps(made), content_type='application/json') if made else route.fulfill(status=404, body='')
+                folder = engine if name == 'hand3d.html' else three if name in ('three.module.min.js', 'OrbitControls.js') else None
+                if not folder:
+                    if 'fonts.googleapis.com' not in route.request.url:      # the font of style.css; offline another one is used
+                        outside.append(route.request.url)
+                    return route.abort()
+                route.fulfill(body=open(os.path.join(folder, name), encoding='utf-8').read(), content_type='text/html; charset=utf-8' if name.endswith('html') else 'text/javascript')
+            ap = b.new_page(viewport={'width': 390, 'height': 760})
+            ap.on('pageerror', lambda e: errors.append(str(e)[:300]))
+            ap.route('**/*', app)
+            ap.goto(f'http://127.0.0.1:{port}/app/hand3d.html')
+            ap.wait_for_function('() => window.__hand', timeout=30000)
+            r = {x['k']: x for x in ap.evaluate('() => window.__hand.rows')}
+            check(r['hand_length']['in'] == 180 and all(abs(x['on'] - x['in']) <= LIMIT for x in r.values()), f"app page: the scan's values arrive, {len(r)} sizes shown")
+            check(ap.evaluate("""() => { const c = document.getElementById('view'), t = document.createElement('canvas'); t.width = t.height = 60; const g = t.getContext('2d');
+                document.querySelector('[data-view=palm]').click(); g.drawImage(c, 0, 0, 60, 60); const q = g.getImageData(30, 30, 1, 1).data; return q[0] > 90 && q[0] > q[2]; }"""), 'app page: the hand is drawn')
+            check(ap.evaluate("() => [...document.querySelectorAll('.web')].every(e => !e.getClientRects().length) && document.documentElement.scrollWidth <= innerWidth"), 'app page: no web-only parts, fits the width')
+            made = None
+            ap.goto(f'http://127.0.0.1:{port}/app/hand3d.html')
+            ap.wait_for_function("() => document.getElementById('whose').textContent.includes('ปั้นมือ 3D ไม่ได้')", timeout=15000)
+            check(True, 'app page: a scan without a hand says so')
+            check(not outside, f'app page: nothing but the font from the internet {outside or ""}')
         if errors:
             fails.append('page errors')
             print('page errors:', errors)

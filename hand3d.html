@@ -10,11 +10,12 @@
 .views{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-top:10px}
 .views .btn{color:inherit;border-color:#3d6657;padding:10px 14px;min-height:44px}
 .views label{display:flex;gap:8px;align-items:center;min-height:44px}.views input{accent-color:var(--yel)}
+[data-app] .web{display:none}
 </style>
-<script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports": {"three": "./web/vendor/three/three.module.min.js", "three/addons/controls/OrbitControls.js": "./web/vendor/three/OrbitControls.js"}}</script>
 </head>
 <body>
-<header><div class="wrap" style="padding:0">
+<header class="web"><div class="wrap" style="padding:0">
 <h1>มือ 3D จากค่าที่วัด</h1>
 <p>มือขวาที่ปั้นจากตัวเลขของคุณเอง ไม่ใช่มือสำเร็จรูป เปลี่ยนค่าไหน มือเปลี่ยนตามทันที ทุกอย่างคำนวณในเครื่องนี้</p>
 <p><a href="index.html">กลับไปหน้าวัดมือ</a></p>
@@ -36,7 +37,7 @@
 <div class="step" style="margin-top:0">
 <h2>ใช้ค่ามือของใคร</h2>
 <p class="note" id="whose" role="status"></p>
-<div class="pick"><label class="btn" for="handFile" tabindex="0">เปิดไฟล์ค่ามือ (.json)</label><input type="file" id="handFile" accept=".json,application/json"></div>
+<div class="pick web"><label class="btn" for="handFile" tabindex="0">เปิดไฟล์ค่ามือ (.json)</label><input type="file" id="handFile" accept=".json,application/json"></div>
 <p class="err" id="handErr" aria-live="polite"></p>
 </div>
 <div class="step" style="padding:10px 14px">

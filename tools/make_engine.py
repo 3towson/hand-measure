@@ -13,6 +13,7 @@ Run it after every change to a file in web/ or mat/. It puts together, without c
   web/side.js         finger thickness from a side recording
   web/engine_main.js  reads a scan saved by the app and posts the result to Swift
 The app loads this single file from its bundle (ResultView.swift), so the files are copied in, not linked.
+From hand3d.html it builds the app's page of the 3D hand, ios/HandMeasure/Engine/hand3d.html, in the same way.
 It also copies index.html's result section into webcam.html, so the two pages show results the same way, and VERSION
 of web/measure.js into ios/project.yml, so the app shows the same number.
 """
@@ -91,6 +92,25 @@ if n != 1:
 if new != text:
     open(yml, 'w', encoding='utf-8', newline='').write(new)
 print('version', version)
+
+# the 3D hand (hand3d.html) for the app: one file, with the values of the scan that is open. The app serves three.js and
+# OrbitControls next to it from its bundle (ios/project.yml takes them from web/vendor/three), so it works offline.
+hand = read('hand3d.html')
+for a, b in (
+        ('<link rel="stylesheet" href="web/style.css">', '<style>\n' + css.rstrip() + '\n</style>'),
+        ('./web/vendor/three/three.module.min.js', './three.module.min.js'),
+        ('./web/vendor/three/OrbitControls.js', './OrbitControls.js'),
+        ('<body>', '<!-- Built by tools/make_engine.py from hand3d.html and web/. Do not edit by hand. -->\n<body data-app>'),
+        ('<script src="web/measure.js"></script>', '<script>\n' + js.rstrip() + '\n</script>'),
+        ('<script src="web/hand3d.js"></script>', '<script>\n' + read('web', 'hand3d.js').rstrip() + '\n</script>'),
+        ('<script type="module" src="web/hand3d_page.js"></script>', '<script type="module">\n' + read('web', 'hand3d_page.js').rstrip() + '\n</script>')):
+    if hand.count(a) != 1:
+        raise SystemExit(f'hand3d.html: {a[:60]} not found once')
+    hand = hand.replace(a, b)
+if 'src="web/' in hand or 'href="web/' in hand or 'https://cdn' in hand:
+    raise SystemExit('hand3d.html loads something the app does not have')
+open(os.path.join(ROOT, 'ios', 'HandMeasure', 'Engine', 'hand3d.html'), 'w', encoding='utf-8', newline='\n').write(hand)
+print('3D hand', len(hand))
 
 cam = read('webcam.html')
 # engine_main.js runs on webcam.html too, so every web/ file built into the engine has to be loaded there (2026-12-23:
