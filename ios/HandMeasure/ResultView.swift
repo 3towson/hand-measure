@@ -56,6 +56,8 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
             try? text.write(to: scanDir.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
             onStatus("done")
         case "error":
+            // no value from this version: the numbers of an older one must not stay as if they still held
+            try? "version\t\(AppVersion.now)".write(to: scanDir.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
             onStatus("error: " + text)
         default:
             break
