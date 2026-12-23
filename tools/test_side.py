@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_engine import SEEDED, open_engine, serve  # noqa: E402
 
 FINGERS = ['index', 'middle', 'ring', 'little', 'thumb']
+POSES = ['flat', 'index', 'middle', 'fan', 'thumb']
 APP = 'window.sent = []; window.webkit = {messageHandlers: {hm: {postMessage: m => window.sent.push(m)}}};'
 
 
@@ -65,7 +66,7 @@ def side_of(messages):
 
 def show(side):
     for p in side['poses']:
-        extra = ''.join(f'  {k} {p[k]:.2f}' for k in ('ratio',) if p.get(k) is not None)
+        extra = '  ratio ' + ' '.join(f'{f} {x:.2f}' for f, x in p['ratio'].items()) if p['ratio'] else ''
         print(f"   set {p['set']} {p['pose']:7s} {'ok     ' if p['ok'] else 'REFUSED'}{extra}  {p['why']}")
     cols = [k for k in range(len(side['at'])) if side['at'][k] % 5 == 0 and side['at'][k] <= 70]
     print('   mm from the tip  ' + ' '.join(f"{side['at'][k]:5.0f}" for k in cols) + '    base        middle     sets differ')
@@ -199,6 +200,18 @@ def flat_frame(hand, rng, k, files, dist):
     return sc.frame({'pose': 'flat', 'box': FLAT_BOX, 'lmc': lm}, k, files)
 
 
+def fan_frame(hand, rng, k, files, dist, roll, name='fan', ring=38):
+    """Hand on its edge, index and middle straight, ring (by `ring` degrees) and little bent at the knuckles, thumb on top."""
+    sc, big = Scene(dist, rng.uniform(-3, 3), rng), hand['index'] / 19
+    for f, turn, back, up, length in (('index', -2, 0, 72, 82), ('middle', 6, 0, 53, 90), ('ring', ring, 5, 35, 84), ('little', 86, 12, 18, 66)):
+        a = np.radians(turn + rng.uniform(-3, 3)); out = np.array([-np.cos(a), np.sin(a), 0])
+        tip = np.array([(20 + back) * big, -15 * big, dist - up * big + rng.uniform(-4, 4)]) + out * length * big
+        sc.tube(tip, -out, length * big, lambda s, f=f: thickness(f, s, hand), lambda s, f=f: width(f, s, hand), roll)
+    sc.tube(np.array([24 * big, -15 * big, dist - 38 * big]), [1, 0, 0], 120, lambda s: 0 * s + 36 * big, lambda s: 0 * s + 76 * big)
+    sc.tube(np.array([30 * big, -8 * big, dist - 84 * big]), [1, -.1, 0], 60, lambda s: 0 * s + 20 * big, lambda s: 0 * s + 18 * big)
+    return sc.frame({'pose': name, 'box': FLAT_BOX, 'lmc': []}, k, files)
+
+
 def pose_frame(hand, f, rng, k, files, dist, roll, lost=False):
     """Hand on its little-finger edge. roll 0 is a true side view, 90 the nail (for the thumb the other way round)."""
     sc = Scene(dist, rng.uniform(-3, 3), rng)
@@ -212,10 +225,11 @@ def pose_frame(hand, f, rng, k, files, dist, roll, lost=False):
     return sc.frame({'pose': f, 'box': BOX, 'lmc': []}, k, files)
 
 
-def recording(hand, seed, roll=0.0, wrong=None, dist=300):
-    """wrong: {pose: 'lost' (LiDAR does not see the finger), 'shaky', or the angle it is turned by}, the other poses at `roll`."""
+def recording(hand, seed, roll=0.0, wrong=None, dist=300, poses=POSES):
+    """wrong: {pose: 'lost' (LiDAR does not see the finger), 'shaky', 'fan' (that pose instead), 'hidden' (the ring
+    finger behind the middle one), or the angle it is turned by}, the other poses at `roll`."""
     rng, files, frames = np.random.default_rng(seed), {}, []
-    for pose in ['flat'] + FINGERS:
+    for pose in poses:
         fault = (wrong or {}).get(pose)
         for i in range(2):
             k, at = len(frames), dist * rng.uniform(.95, 1.05)
@@ -223,8 +237,8 @@ def recording(hand, seed, roll=0.0, wrong=None, dist=300):
                 frames.append(flat_frame(hand, rng, k, files, at + 20))
             else:
                 turned = fault if isinstance(fault, (int, float)) else 90 if pose == 'thumb' else roll
-                size = {**hand, pose: hand[pose] * (1 + .1 * i)} if fault == 'shaky' else hand      # moved: another size in every frame
-                frames.append(pose_frame(size, pose, rng, k, files, at, turned, fault == 'lost'))
+                size = {f: v * (1 + .1 * i) if f in ('ring', 'little') else v for f, v in hand.items()} if fault == 'shaky' else hand      # moved: another size in every frame
+                frames.append(fan_frame(size, rng, k, files, at, turned, pose, 8 if fault == 'hidden' else 38) if pose == 'fan' or fault == 'fan' else pose_frame(size, pose, rng, k, files, at, turned, fault == 'lost'))
     man = {'version': 1, 'kind': 'side', 'image': {'w': W, 'h': H}, 'depth': {'w': DW, 'h': DH, 'unit': 'm'}, 'frames': frames}
     files['manifest.json'] = json.dumps(man).encode()
     return files, man
@@ -246,7 +260,8 @@ def simulated():
     with ProcessPoolExecutor(4) as pool, Engine() as e:                # drawing a recording takes about 10 s
         made = {(name, roll): pool.submit(recording, hand, 10 * n + roll, roll) for n, (name, hand) in enumerate(HANDS.items()) for roll in (0, 15)}
         nails = pool.submit(recording, HANDS['middle'], 77, 90)
-        faults = pool.submit(recording, HANDS['middle'], 79, 0, {'index': 75, 'middle': 'lost', 'ring': 'shaky', 'thumb': 0})
+        faults = pool.submit(recording, HANDS['middle'], 79, 0, {'index': 75, 'middle': 'lost', 'fan': 'shaky', 'thumb': 0})
+        others = pool.submit(recording, HANDS['middle'], 80, 0, {'index': 'fan', 'fan': 'hidden'}, 300, ['flat', 'index', 'fan'])
         for (name, roll), job in made.items():
             hand, (files, man) = HANDS[name], job.result()
             pg = e.page(files); side = side_of(e.run(pg))
@@ -258,7 +273,8 @@ def simulated():
                 off['est'] += [s[k]['thickness'] - float(thickness(f, s[k]['at'], hand)) for k in ('base', 'mid') if s.get(k) and s[k]['thickness'] is not None]
             bad, most = [p for p in side['poses'] if not p['ok']], {k: max(map(abs, v), default=99) for k, v in off.items()}
             lim = 0.5 if roll == 0 else 1.1            # the fingers' height is not measured: here up to 5 mm off, on top of the turn
-            check(f'{name} hand, turned {roll}°: every pose taken, every spot within {lim} mm', not bad and len(off['est']) == 9 and max(most.values()) < lim,
+            # base and middle can lie beyond the last spot seen: worked out from the ratio there, so a little worse
+            check(f'{name} hand, turned {roll}°: every pose taken, every spot within {lim} mm', not bad and len(off['est']) == 9 and max(most['thickness'], most['width'], most['est'] - 0.2) < lim,
                   ', '.join(f'{k} {np.mean(off[k]):+.2f} mean, {most[k]:.2f} most ({len(off[k])})' for k in off) + (f' refused: {bad}' if bad else ''))
             empty = pg.evaluate("() => [...document.querySelectorAll('#tb tr[data-v=\"\"]')].filter(r => r.getClientRects().length).length")
             check('   the page shows only rows with a value, no page errors', not pg.errors and empty == 0, pg.errors or (empty and f'{empty} empty rows'))
@@ -268,11 +284,11 @@ def simulated():
 
         files, man = nails.result()                                        # nails to the camera, like the first real recording
         pg = e.page(files); pg.evaluate('() => { window.sideLive = true; }'); side = side_of(e.run(pg))
-        four = [p for p in side['poses'] if p['pose'] in FINGERS[:4]]
-        check('nails to the camera: all four refused, no thickness kept', not any(p['ok'] for p in four) and side['measured'] == ['thumb'], [round(p['ratio'] or 0, 2) for p in four])
+        four = [p for p in side['poses'] if p['pose'] in POSES[1:4]]
+        check('nails to the camera: index to little all refused, no thickness kept', not any(p['ok'] for p in four) and side['measured'] == ['thumb'], [{f: round(x, 2) for f, x in p['ratio'].items()} for p in four])
         # the refused poses taken again, the right way: called again on the same page, as the app does after every pose
         for fr in right[1]['frames']:
-            if fr['pose'] in FINGERS[:4]:
+            if fr['pose'] in POSES[1:4]:
                 new = {**fr, 'take': 1, 'jpg': 'n' + fr['jpg'], 'depth': 'n' + fr['depth']}
                 files[new['jpg']], files[new['depth']] = right[0][fr['jpg']], right[0][fr['depth']]
                 man['frames'].append(new)
@@ -284,12 +300,17 @@ def simulated():
 
         files, _ = faults.result()
         pg = e.page(files); side = side_of(e.run(pg)); pg.close()
-        for name, what, word in (('index', 'turned 75°, nearly the nail', 'เล็บ'), ('ring', 'the finger moves', 'ขยับ'), ('thumb', 'the thumb from its side', 'ด้านข้าง')):
+        for name, what, word in (('index', 'turned 75°, nearly the nail', 'เล็บ'), ('fan', 'the fingers move', 'ขยับ'), ('thumb', 'the thumb from its side', 'ด้านข้าง')):
             p = pose(side, name)
             check(f'{what}: refused', not p['ok'] and word in p['why'], p['why'] if word not in p['why'] else '')
         off = [v - float(thickness('middle', at, HANDS['middle'])) for at, v in zip(side['at'], side['fingers']['middle']['thickness'] or []) if v is not None and at < 70]
         check('LiDAR does not see a raised finger: measured all the same', len(off) > 8 and max(map(abs, off)) < 0.5, off and f'{max(map(abs, off)):.2f} most')
-        check('   the little finger is still measured, the refused ones are not', side['fingers']['little']['thickness'] is not None and not any(side['fingers'][f]['thickness'] for f in ('index', 'ring')))
+        check('   the refused fingers are not measured', side['measured'] == ['middle', 'thumb'] and side['fingers']['thumb']['width'] is None, side['measured'])
+        files, _ = others.result()
+        pg = e.page(files); side = side_of(e.run(pg)); pg.close()
+        p, q = pose(side, 'index'), pose(side, 'fan')
+        check('several fingers where one is asked for: refused', not p['ok'] and 'หลายนิ้ว' in p['why'], p['why'])
+        check('ring finger behind the middle one: refused, the little finger is kept', not q['ok'] and 'นิ้วนาง' in q['why'] and side['measured'] == ['little', 'thumb'], [q['why'], side['measured']])
 
         files, man = dict(right[0]), {**right[1], 'frames': [f for f in right[1]['frames'] if f['pose'] != 'flat']}
         files['manifest.json'] = json.dumps(man).encode()

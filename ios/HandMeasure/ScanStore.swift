@@ -33,16 +33,23 @@ enum ScanStore {
         var best: Data?
         var most = 0
         for dir in list(in: sideRoot) where People.name(of: dir) == person {
-            guard let data = try? Data(contentsOf: dir.appendingPathComponent("side.json")),
-                  let side = try? JSONDecoder().decode(SideResult.self, from: data), side.measured.count > most else { continue }
+            guard let (data, side) = sideResult(dir), side.measured.count > most else { continue }
             best = data
             most = side.measured.count
         }
         return best
     }
 
-    /// A side recording whose result is missing or older than its frames: the camera screen was closed, or the app was
-    /// stopped, before the engine page had measured the last pose.
+    /// side.json of a side recording, if this version of the app wrote it. Version 9 made fingers too thick where LiDAR lost
+    /// them, so what another version measured is measured again (unmeasuredSide) and not used until then.
+    private static func sideResult(_ dir: URL) -> (Data, SideResult)? {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("side.json")),
+              let side = try? JSONDecoder().decode(SideResult.self, from: data), side.app == AppVersion.now else { return nil }
+        return (data, side)
+    }
+
+    /// A side recording whose result is missing, from another version of the app, or older than its frames: the camera
+    /// screen was closed, or the app was stopped, before the engine page had measured the last pose.
     static func unmeasuredSide() -> URL? {
         func changed(_ file: URL) -> Date? {
             (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
@@ -50,7 +57,7 @@ enum ScanStore {
         return list(in: sideRoot).first { dir in
             guard let frames = changed(dir.appendingPathComponent("manifest.json")) else { return false }
             guard let result = changed(dir.appendingPathComponent("side.json")) else { return true }
-            return result < frames
+            return result < frames || sideResult(dir) == nil
         }
     }
 
@@ -106,8 +113,9 @@ struct SideResult: Decodable {
         let take: Int
         let ok: Bool
         let why: String
-        let mm: Double?        // the finger's size 15 mm from its tip
+        let sizes: [String: Double]    // finger → its size 15 mm from the tip, for the fingers this pose gave
     }
+    let app: String            // the version that measured it
     let poses: [Pose]
     let measured: [String]     // fingers with a thickness
 }

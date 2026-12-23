@@ -9,6 +9,8 @@ import AVFoundation
 /// palm-up scan shows its width. The first recording (2026-12-22) was taken with the back of the hand up in every finger
 /// pose, which nobody noticed until it was on a computer. So the engine page (web/side.js) measures each pose right after
 /// it is taken, and a pose that shows the nail instead of the side is refused at once.
+/// Ring and little finger share one pose, bent at the knuckles ("fan"): held straight with the others curled, as in version 9,
+/// most people cannot stretch the ring finger, and the hand hides both.
 /// Frames (JPEG, LiDAR depth, camera, hand points where Vision finds them) go to Documents/SideScans/<date>/ with
 /// person.txt, as for a scan, and side.json, the result. Two sets of every pose, to see whether the values repeat.
 struct SidePose {
@@ -17,6 +19,7 @@ struct SidePose {
     let picture: String    // Poses/pose-<picture>.png, drawn by tools/make_pose_art.py
     let hint: String
     let spoken: String
+    var wide: Bool { key == "flat" || key == "fan" }      // the whole hand goes into the frame, not one finger
 }
 
 final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
@@ -27,13 +30,12 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
                  hint: "ตั้งมือบนสันมือเหมือนจะจับมือทักทาย นิ้วก้อยอยู่ล่าง เหยียดนิ้วชี้นิ้วเดียว นิ้วอื่นงอเก็บ เล็บหันไปทางขวา", spoken: "ตั้งมือบนสันมือ เหยียดนิ้วชี้ ให้เล็บหันไปทางขวา"),
         SidePose(key: "middle", title: "นิ้วกลาง", picture: "side",
                  hint: "มือตั้งเหมือนเดิม เหยียดนิ้วกลางนิ้วเดียว นิ้วอื่นงอเก็บ เล็บหันไปทางขวา", spoken: "เหยียดนิ้วกลาง"),
-        SidePose(key: "ring", title: "นิ้วนาง", picture: "side",
-                 hint: "มือตั้งเหมือนเดิม เหยียดนิ้วนาง เล็บหันไปทางขวา ถ้าเหยียดนิ้วเดียวไม่ได้ ให้เหยียดคู่กับนิ้วก้อย", spoken: "เหยียดนิ้วนาง"),
-        SidePose(key: "little", title: "นิ้วก้อย", picture: "side",
-                 hint: "มือตั้งเหมือนเดิม เหยียดนิ้วก้อยนิ้วเดียว วางแนบโต๊ะ นิ้วอื่นงอเก็บ เล็บหันไปทางขวา", spoken: "เหยียดนิ้วก้อย"),
+        SidePose(key: "fan", title: "นิ้วนางกับก้อย", picture: "fan",
+                 hint: "มือตั้งเหมือนเดิม ชี้กับกลางเหยียดตรงชิดกัน พับนิ้วนางลงครึ่งทาง พับนิ้วก้อยจนเกือบเป็นมุมฉากไปทางซ้าย กางให้ห่างกัน นิ้วโป้งเก็บลงมาทางข้อมือ", spoken: "ชี้กับกลางเหยียดตรง พับนิ้วนางครึ่งทาง พับนิ้วก้อยไปทางซ้าย"),
         SidePose(key: "thumb", title: "นิ้วโป้ง", picture: "thumb",
                  hint: "กำมือ ตั้งบนสันมือ เหยียดนิ้วโป้งไปข้างหน้าให้ขนานโต๊ะ ท่านี้ต้องเห็นเล็บเต็ม", spoken: "กำมือ เหยียดนิ้วโป้งไปข้างหน้า"),
     ]
+    static let names = [(key: "index", name: "นิ้วชี้"), (key: "middle", name: "นิ้วกลาง"), (key: "ring", name: "นิ้วนาง"), (key: "little", name: "นิ้วก้อย"), (key: "thumb", name: "นิ้วโป้ง")]
     static let sets = 2
     static let perPose = 6                          // frames of one pose
     static let steps = poses.count * sets
@@ -162,7 +164,7 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
     /// Without a flat hand no other pose can be judged, so the first one cannot be left out.
     var canSkip: Bool { phase == .refused && step > 0 }
 
-    /// Go on without this pose: its finger gets no thickness from this set.
+    /// Go on without this pose: a finger that could not be measured in it gets no thickness from this set.
     func skip() {
         guard canSkip else { return }
         next()
@@ -186,10 +188,12 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
         guard phase == .checking,
               let mine = side.poses.first(where: { $0.pose == pose.key && $0.set == setNumber && $0.take == (takes[step] ?? 0) }) else { return }
         if mine.ok {
-            next(mine.mm.map { String(format: "ผ่าน: \(pose.title) %.1f มม. ใกล้ปลายนิ้ว", $0) } ?? "ผ่าน")
+            let sizes = FingerSideModel.names.compactMap { f in mine.sizes[f.key].map { String(format: "\(f.name) %.1f มม.", $0) } }
+            next(sizes.isEmpty ? "ผ่าน" : "ผ่าน: \(sizes.joined(separator: " · ")) ใกล้ปลายนิ้ว")
         } else {
             phase = .refused
-            status = mine.why
+            // the owner once took one pose 32 times: after the third try say that it can be left out
+            status = mine.why + ((takes[step] ?? 0) >= 2 && canSkip ? "\nลองแล้ว \((takes[step] ?? 0) + 1) ครั้ง กดข้ามท่านี้ได้ ภาพทุกครั้งเก็บไว้แล้ว" : "")
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             say("ยังใช้ไม่ได้ ดูรูปแล้วถ่ายใหม่")
         }
@@ -242,7 +246,7 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
         let W = CGFloat(CVPixelBufferGetWidth(image)), H = CGFloat(CVPixelBufferGetHeight(image))
         // the frame drawn on screen, in image pixels: where the finger is to be looked for
         let vs = viewportSize, toImage = frame.displayTransform(for: .portrait, viewportSize: vs).inverted()
-        let r = FingerSideModel.box(in: vs, flat: pose.key == "flat")
+        let r = FingerSideModel.box(in: vs, wide: pose.wide)
         let corners = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
         let box: [[Double]] = corners.map {
             let p = CGPoint(x: $0.x / vs.width, y: $0.y / vs.height).applying(toImage)
@@ -301,10 +305,10 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
         return Double(v.sorted()[v.count / 2])
     }
 
-    /// Where the finger (or the flat hand) goes on screen. At 30 cm the screen is about 18 cm across the table.
-    static func box(in size: CGSize, flat: Bool) -> CGRect {
-        let w = size.width * (flat ? 0.86 : 0.40), h = size.height * (flat ? 0.56 : 0.32)
-        return CGRect(x: (size.width - w) / 2, y: size.height * (flat ? 0.24 : 0.30), width: w, height: h)
+    /// Where the finger (wide: the hand) goes on screen. At 30 cm the screen is about 18 cm across the table.
+    static func box(in size: CGSize, wide: Bool) -> CGRect {
+        let w = size.width * (wide ? 0.86 : 0.40), h = size.height * (wide ? 0.56 : 0.32)
+        return CGRect(x: (size.width - w) / 2, y: size.height * (wide ? 0.24 : 0.30), width: w, height: h)
     }
 }
 
@@ -327,7 +331,7 @@ struct FingerSideCamera: View {
                 .ignoresSafeArea()
             if model.phase != .done {
                 Canvas { ctx, size in
-                    let r = FingerSideModel.box(in: size, flat: model.pose.key == "flat")
+                    let r = FingerSideModel.box(in: size, wide: model.pose.wide)
                     ctx.stroke(Path(roundedRect: r, cornerRadius: 24), with: .color(model.capturing ? .green : .white),
                                style: StrokeStyle(lineWidth: 4, dash: model.capturing ? [] : [12, 9]))
                 }

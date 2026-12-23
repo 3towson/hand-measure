@@ -17,7 +17,26 @@ FOLD = f'fill="none" stroke="{LINE}" stroke-width="4" stroke-linecap="round" opa
 EDGE_FIST = f'''
 <rect x="62" y="236" width="80" height="46" rx="23" {SHAPE}/><rect x="56" y="272" width="84" height="46" rx="23" {SHAPE}/>
 <path d="M112 238 C112 214 186 206 206 236 C232 274 238 316 262 420 L150 420 C142 380 104 340 104 296 Z" {SHAPE}/>'''
+
+
+def finger(x0, y0, x1, y1, size=34, nail=0):
+    """A straight finger from its knuckle to its tip; nail: the sliver of nail seen from the side, on its left (-1) or right (1)."""
+    d = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** .5; u, n = ((x1 - x0) / d, (y1 - y0) / d), (-(y1 - y0) / d, (x1 - x0) / d)
+    at = lambda s, k: f'{x1 - u[0] * s + n[0] * k:.0f},{y1 - u[1] * s + n[1] * k:.0f}'
+    out = f'<path d="M{x0} {y0} L{x1} {y1}" stroke="{LINE}" stroke-width="{size + 10}" stroke-linecap="round"/><path d="M{x0} {y0} L{x1} {y1}" stroke="{SKIN}" stroke-width="{size}" stroke-linecap="round"/>'
+    if nail:
+        k = nail * (size / 2 + 1)
+        out += f'<path d="M{at(-8, k * .55)} L{at(18, k)}" stroke="{LINE}" stroke-width="9" stroke-linecap="round"/><path d="M{at(-7, k * .55)} L{at(17, k)}" stroke="{NAIL}" stroke-width="4" stroke-linecap="round"/>'
+    return out
+
+
 PICTURES = {
+    # the hand on its edge, ring and little finger bent at the knuckles: each stands free of the others
+    'fan': f'''
+<path d="M150 262 C150 236 176 222 206 228 C236 236 240 300 266 420 L160 420 C156 380 138 330 150 262 Z" {SHAPE}/>
+{finger(172, 250, 158, 74, nail=1)}{finger(160, 262, 88, 142, nail=1)}{finger(160, 290, 54, 284, 32, nail=1)}{finger(200, 262, 208, 86, 38, nail=1)}
+<path d="M186 246 C196 262 214 262 226 250 L236 300 L160 316 L156 262 Z" fill="{SKIN}"/>
+{finger(188, 392, 168, 332, 40)}<path d="M160 326 q8 -12 18 -2 l3 14 q-8 8 -17 4 Z" fill="{NAIL}" stroke="{LINE}" stroke-width="3"/>''',
     # side view: a slim finger with a full pad on the left, the nail only a sliver on its right edge
     'side': EDGE_FIST + f'''
 <path d="M133 262 L135 120 C133 84 137 58 153 50 C166 46 173 64 174 92 L180 160 L186 262" {SHAPE}/>

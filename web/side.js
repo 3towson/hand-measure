@@ -1,22 +1,32 @@
 // ------------------------------------------------------------------ finger thickness from the side
 // The flat palm-up hand shows how wide each finger is; its thickness needs a view from the side. With the hand standing
-// on its little-finger edge and the camera above, one straight finger shows its thickness as its outline. The thumb is
-// turned a quarter against the other fingers: the flat hand shows its side, the standing hand its nail.
-// SIDE_VIEWS says which recorded pose shows which size of which finger; everything below reads it from there.
+// on its little-finger edge and the camera above, a finger shows its thickness as its outline. Index and middle are held
+// straight one at a time ('index', 'middle'). Few people can hold the ring finger straight with the others curled (the owner,
+// 2026-12-23), and the hand hides it and the little finger; so these two are bent at the knuckles instead, away from the
+// straight index and middle: one picture shows both, almost to the base ('fan'). The thumb is turned a quarter against the
+// other fingers: the flat hand shows its side, the standing hand its nail.
+// SIDE_VIEWS says which recorded poses show which size of which finger; everything below reads it from there. ('ring' and
+// 'little', one straight finger each, are in the recordings of version 9 and before.)
 const SIDE_VIEWS = {
-  index: {width: 'flat', thickness: 'index'}, middle: {width: 'flat', thickness: 'middle'}, ring: {width: 'flat', thickness: 'ring'},
-  little: {width: 'flat', thickness: 'little'}, thumb: {width: 'thumb', thickness: 'flat'},
+  index: {width: ['flat'], thickness: ['index']}, middle: {width: ['flat'], thickness: ['middle']}, ring: {width: ['flat'], thickness: ['fan', 'ring']},
+  little: {width: ['flat'], thickness: ['fan', 'little']}, thumb: {width: ['thumb'], thickness: ['flat']},
 };
 // Sizes are taken at fixed distances from the fingertip (mm), so that width and thickness belong to the same spot.
 const SIDE_AT = Array.from({length: 31}, (_, i) => 5 + 2.5 * i);
 const SIDE_JUMP = 1.5;        // mm between two neighbouring spots; a finger itself changes by up to 1.2 (the thumb's pad)
+// Whether the outline has left the finger at a spot: no size before it, a jump, or (past the pad) a sudden narrowing, which is
+// the narrow gap beside the next finger, not this one.
+const sideLeft = (at, mm, before) => at > 15 && (before == null || mm == null || Math.abs(mm - before) > SIDE_JUMP || (at > 30 && before - mm > 0.9));
+const SIDE_BENT = 14;         // degrees a finger of the fan is bent away from straight, at least
 const SIDE_SHAKE = 0.6;       // sd (mm) of one spot over the frames of a pose; a still hand gave 0.05-0.42
 // How high a finger's centre lies above the table with the hand on its edge, as a share of the distance between the index
 // and little knuckles on the flat hand (SIDE_SPAN: the owner's, mm). LiDAR on the finger itself is not used: it often lets a
 // finger fade into the table towards its tip (height 5 mm where the finger was at 55), which made it up to 13% too thick
 // and had right poses refused as wrong ones. Over 12 takes of one index finger the thickness 15 mm from the tip varied by
-// 0.6 mm (sd) with LiDAR's height and by 0.2 with this one. 10 mm off in height is about 0.4 mm of thickness.
-const SIDE_HEIGHT = {index: 0.90, middle: 0.66, ring: 0.41, little: 0.16}, SIDE_SPAN = 61;
+// 0.6 mm (sd) with LiDAR's height and by 0.2 with this one. 10 mm off in height is about 0.4 mm of thickness. SIDE_FAN: the
+// same in the fan, where the knuckles stand one above the other. From the takes where LiDAR did see the finger; the ring finger
+// comes out the same (within 0.2 mm) in the fan and held straight.
+const SIDE_HEIGHT = {index: 0.90, middle: 0.66, ring: 0.41, little: 0.16}, SIDE_FAN = {ring: 0.58, little: 0.30}, SIDE_SPAN = 61;
 // Thickness over width near the fingertip (7.5-17.5 mm from it): a pose that shows the nail gives the finger's width, so
 // both are the same size. One hand so far: right poses 0.85-0.89 (little finger 0.92-0.97), wrong ones 0.92-1.02 (1.08-1.17).
 // Between SIDE_MAYBE and SIDE_NAIL the fist decides: standing on its edge it was 59-72 mm high, lying 49-53. The thumb is
@@ -70,36 +80,40 @@ function sideOutline(img, W, H, tip, u, half0) {
   }
   return {tip, u};
 }
-// Finger poses: the hand tracker is no help with a fist seen from the side, so the finger is the end nearest the top of the
-// screen (small image x) of the skin that comes into the frame drawn there (fr.box, image pixels) from the hand's side.
+// Finger poses: the hand tracker is no help with a hand seen from the side, so the fingers are found in the skin itself.
 // Skin is told from the table by its colour: on the first real recording the striped desk beyond the mouse pad was as
 // bright as skin, and 8 right poses were refused because its edge was taken for the fingertip.
-function sideRoughTip(img, W, H, box) {
+// The hand in the picture, on a grid of S px: the largest piece of skin that comes into the frame drawn on the screen (box,
+// image pixels) from the hand's side (large image x). It may leave the frame sideways and by 120 px beyond the fingertips.
+function sideSkin(img, W, H, box) {
   const xs = box.map(q => q[0]), ys = box.map(q => q[1]), S = 4, w = W / S | 0, h = H / S | 0;
   const skin = (i, j) => { const o = (i * S * W + j * S) * 4; return img[o] > 95 && img[o] - img[o + 2] > 25; };
   const x0 = Math.max(0, (Math.min(...xs) - 120) / S) | 0, x1 = Math.min(w - 1, Math.max(...xs) / S) | 0, y0 = Math.max(0, Math.min(...ys) / S) | 0, y1 = Math.min(h - 1, Math.max(...ys) / S) | 0;
-  // the largest piece of skin that reaches into the frame, followed from the frame's hand end; it may leave the frame sideways
   const seen = new Uint8Array(w * h);
-  let best = null;
+  let best = null, id = 0;
   for (let j = x1; j > x0 && !best; j--) for (let i = y0; i <= y1; i++) {
     if (seen[i * w + j] || !skin(i, j)) continue;
-    const todo = [[i, j]], rows = new Map(); let n = 0; seen[i * w + j] = 1;
+    const todo = [i * w + j]; let n = 0; seen[todo[0]] = ++id;
     while (todo.length) {
-      const [a, b] = todo.pop(); n++;
-      const r = rows.get(b); if (!r) rows.set(b, [a]); else r.push(a);
-      for (const [c, d] of [[a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]]) if (c >= 0 && c < h && d >= x0 && d <= x1 && !seen[c * w + d] && skin(c, d)) { seen[c * w + d] = 1; todo.push([c, d]); }
+      const o = todo.pop(), a = o / w | 0, b = o - a * w; n++;
+      for (const [c, d] of [[a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]]) if (c >= 0 && c < h && d >= x0 && d <= x1 && !seen[c * w + d] && skin(c, d)) { seen[c * w + d] = id; todo.push(c * w + d); }
     }
-    if (n > 600 && (!best || n > best.n)) best = {n, rows};           // 600 cells: about a fingertip and a half
+    if (n > 600 && (!best || n > best.n)) best = {n, id};             // 600 cells: about a fingertip and a half
+    if (id > 250) return null;
   }
-  if (!best) return null;
-  // from the far end towards the hand: runs of skin across, each next to the one before
-  let first = Math.min(...best.rows.keys());
-  while (first < x1 && (best.rows.get(first) || []).length < 6) first++;
+  return best && {S, w, h, x0, x1, is: (i, j) => i >= 0 && i < h && j >= 0 && j < w && seen[i * w + j] === best.id};
+}
+// One straight finger, the others curled: the hand's end nearest the top of the screen (small image x).
+function sideRoughTip(img, W, H, box) {
+  const s = sideSkin(img, W, H, box);
+  if (!s) return null;
+  const {S, h, x0, x1} = s, runsAt = j => { const runs = []; for (let i = 0; i < h; i++) if (s.is(i, j)) { const r = runs[runs.length - 1]; if (r && i - r[1] <= 1) r[1] = i; else runs.push([i, i]); } return runs; };
+  let first = x0;
+  while (first < x1 && runsAt(first).reduce((n, r) => n + r[1] - r[0] + 1, 0) < 6) first++;
+  // from there towards the hand: runs of skin across, each next to the one before
   const pts = []; let at = null;
   for (let j = first + 7; j < Math.min(first + 58, x1); j += 2) {
-    const v = (best.rows.get(j) || []).sort((a, b) => a - b), runs = [];
-    for (const i of v) { const r = runs[runs.length - 1]; if (r && i - r[1] <= 1) r[1] = i; else runs.push([i, i]); }
-    const cand = runs.map(r => ({mid: (r[0] + r[1] + 1) / 2 * S, size: (r[1] - r[0] + 1) * S})).filter(r => r.size > 8);
+    const cand = runsAt(j).map(r => ({mid: (r[0] + r[1] + 1) / 2 * S, size: (r[1] - r[0] + 1) * S})).filter(r => r.size > 8);
     if (!cand.length) continue;
     const near = at == null ? cand.reduce((a, b) => b.size > a.size ? b : a) : cand.reduce((a, b) => Math.abs(b.mid - at) < Math.abs(a.mid - at) ? b : a);
     if (near.size > 170) break;                                      // the hand, or a curled finger beside it
@@ -108,6 +122,47 @@ function sideRoughTip(img, W, H, box) {
   if (pts.length < 5) return null;
   const line = fitLine(pts.map(p => p[0]), pts.map(p => p[1]));
   return {tip: [first * S, line[0] + line[1] * first * S], u: [-1, -line[1]], half: median(pts.map(p => p[2])) / 2};
+}
+// Every fingertip of the hand: the ends of the skin farthest from the wrist, walking inside the skin. {tip, u (towards the
+// tip), half} in image pixels; turn: how far it points from the top of the screen towards the palm's side (degrees).
+function sideTips(s) {
+  const {S, w, h, x1, is} = s, far = new Int32Array(w * h).fill(-1), buckets = [[]], around = [[1, 0, 5], [-1, 0, 5], [0, 1, 5], [0, -1, 5], [1, 1, 7], [1, -1, 7], [-1, 1, 7], [-1, -1, 7]];
+  for (let i = 0; i < h; i++) if (is(i, x1)) { far[i * w + x1] = 0; buckets[0].push(i * w + x1); }
+  const order = [];
+  for (let d = 0; d < buckets.length; d++) for (const o of buckets[d] || []) {
+    if (far[o] !== d) continue;
+    order.push(o);
+    const a = o / w | 0, b = o - a * w;
+    for (const [e, g, c] of around) if (is(a + e, b + g)) { const q = (a + e) * w + b + g; if (far[q] < 0 || far[q] > d + c) { far[q] = d + c; (buckets[d + c] = buckets[d + c] || []).push(q); } }
+  }
+  const tips = [], R = 12;
+  for (const o of order.reverse()) {
+    const a = o / w | 0, b = o - a * w;
+    if (tips.some(t => Math.abs(t.a - a) <= R && Math.abs(t.b - b) <= R)) continue;
+    let top = true;
+    for (let i = Math.max(0, a - R); top && i <= Math.min(h - 1, a + R); i++) for (let j = Math.max(0, b - R); j <= Math.min(w - 1, b + R); j++) if (is(i, j) && far[i * w + j] > far[o]) { top = false; break; }
+    if (!top) continue;
+    // the skin within 27 cells of the tip, in slices across: its middle and size 11 and 25 cells down
+    const near = new Set([o]), todo = [o], slice = {11: [0, 0, 0], 25: [0, 0, 0]};
+    while (todo.length) {
+      const q = todo.pop(), c = q / w | 0, d = q - c * w, back = (far[o] - far[q]) / 5;
+      for (const [k, v] of Object.entries(slice)) if (Math.abs(back - k) <= 2) { v[0]++; v[1] += c; v[2] += d; }
+      for (const [e, g] of around.slice(0, 4)) { const n = (c + e) * w + d + g; if (is(c + e, d + g) && !near.has(n) && far[n] >= far[o] - 135) { near.add(n); todo.push(n); } }
+    }
+    const [p, q] = [slice[11], slice[25]].map(v => ({size: v[0] / 4.6, at: [(v[2] / v[0] + 0.5) * S, (v[1] / v[0] + 0.5) * S]}));      // a slice 2 cells to either side
+    if (!(p.size > 7 && p.size < 28 && q.size > 7 && q.size < 32)) continue;                                                      // not a finger: too thick, or an edge of the palm
+    const u = unit2(v2(q.at, p.at));
+    tips.push({a, b, tip: [p.at[0] + u[0] * 11 * S, p.at[1] + u[1] * 11 * S], u, half: p.size * S / 2, turn: Math.atan2(u[1], -u[0]) * 180 / Math.PI, at: p.at});
+  }
+  return tips;
+}
+// The fan: index and middle straight, ring and little bent at the knuckles towards the palm, each farther than the one before,
+// so that both stand free of the others. {ring, little}, each as from sideRoughTip. The thumb, on top of the hand and
+// much nearer the camera, can point the same way.
+function sideFan(tips, W, H, depth, K, pl, span) {
+  const high = q => { const c = Math.floor(q[0] / W * depth.w), r = Math.floor(q[1] / H * depth.h); return to3d(q, 0, K, pl)[2] - depth.data[r * depth.w + c]; };
+  const bent = tips.filter(t => t.turn > SIDE_BENT && t.turn < 150 && high(t.at) < 1.15 * (span || SIDE_SPAN)).sort((a, b) => b.turn - a.turn);
+  return {...(bent[0] && bent[0].turn > 60 ? {little: bent[0]} : {}), ...(bent[1] && bent[0].turn - bent[1].turn > 25 && bent[1].turn > SIDE_BENT + 4 ? {ring: bent[1]} : {})};
 }
 function fitLine(x, y) {                                         // y = a + b x, least squares
   const n = x.length, mx = x.reduce((a, b) => a + b, 0) / n, my = y.reduce((a, b) => a + b, 0) / n;
@@ -139,6 +194,29 @@ function sideFist(img, W, H, depth, K, pl, box) {
   }
   return v.length > 50 ? median(v) : null;
 }
+// Sizes across a finger seen from the side, followed from its tip along its own middle, so it may be bent. depth(q): how far
+// its centre is at a point of the picture. {w: [mm at SIDE_AT, null where not seen], lines}.
+function sideAlong(img, W, H, K, tip, u, half, depth) {
+  const w = SIDE_AT.map(() => null), lines = [], mids = [[...tip, 0]];
+  let p = tip, d = [-u[0], -u[1]], s = 0;
+  const cross = (q, d) => { const n = [-d[1], d[0]], a = sideEdge(img, W, H, q, n, 2.2 * half), c = sideEdge(img, W, H, q, [-n[0], -n[1]], 2.2 * half);
+    return a == null || c == null ? null : {mid: [q[0] + n[0] * (a - c) / 2, q[1] + n[1] * (a - c) / 2], e: [[q[0] + n[0] * a, q[1] + n[1] * a], [q[0] - n[0] * c, q[1] - n[1] * c]]}; };
+  for (let k = 0; k < SIDE_AT.length; k++) {
+    const step = (SIDE_AT[k] - s) * K[0] / depth(p);
+    let q = [p[0] + d[0] * step, p[1] + d[1] * step], r = null;
+    for (let it = 0; it < 2; it++) {                                 // across the way the middle runs over the last 10 mm
+      r = cross(q, d); if (!r) break;
+      q = r.mid; const b = mids[Math.max(0, mids.length - 4)]; if (SIDE_AT[k] - b[2] >= 7.5) d = unit2(v2(b, q));
+    }
+    if (!r) { if (SIDE_AT[k] > 15) break; p = [p[0] + d[0] * step, p[1] + d[1] * step]; s = SIDE_AT[k]; continue; }
+    const at = x => ray(x[0], x[1], K).map(v => v * depth(x)), axis = sub(at([q[0] + d[0] * 25, q[1] + d[1] * 25]), at(q)), l = norm(axis);
+    const mm = tubeWidth(ray(...r.e[0], K), ray(...r.e[1], K), at(q), axis.map(x => x / l));
+    // the outline ends where it meets the hand or another finger: a jump, or no edge
+    if (sideLeft(SIDE_AT[k], mm, w[k - 1])) break;
+    w[k] = mm; lines.push(r.e); mids.push([...q, SIDE_AT[k]]); p = q; s = SIDE_AT[k];
+  }
+  return {w, lines};
+}
 // One frame: {views: {finger: {w: [mm at SIDE_AT, null where not seen], lines}}, fist, span}. The outline gives an angle; the
 // distance turns it into mm. It comes from the table plane and how high the finger's centre lies above it: FH on the flat
 // hand, SIDE_HEIGHT times span (mm between the index and little knuckles, from the flat hand) on its edge. Only the thumb,
@@ -148,11 +226,19 @@ function measureSideFrame(img, W, H, depth, K, fr, span) {
   if (!pl) return {error: 'หาพื้นโต๊ะไม่เจอ'};
   const flat = fr.pose === 'flat', lm = fr.lmc || [];
   if (flat && lm.length !== 21) return {error: 'ไม่เห็นมือแบนทั้งมือ'};
-  for (const f of flat ? Object.keys(SIDE_VIEWS) : [fr.pose]) {
+  const skin = sideSkin(img, W, H, fr.box), tips = skin ? sideTips(skin) : [];
+  if (fr.pose === 'fan') for (const [f, start] of Object.entries(sideFan(tips, W, H, depth, K, pl, span))) {
+    const o = sideOutline(img, W, H, start.tip, start.u, start.half);
+    if (o) out[f] = sideAlong(img, W, H, K, o.tip, o.u, start.half, q => to3d(q, SIDE_FAN[f] * (span || SIDE_SPAN), K, pl)[2]);
+  }
+  for (const f of flat ? Object.keys(SIDE_VIEWS) : fr.pose === 'fan' ? [] : [fr.pose]) {
     const id = FINGERS[f];
-    const start = flat ? {tip: lm[id[3]], u: v2(lm[id[2]], lm[id[3]]), half: 0.15 * len2(v2(lm[5], lm[17]))} : sideRoughTip(img, W, H, fr.box);
-    const o = start && sideOutline(img, W, H, start.tip, start.u, start.half);
+    // the flat hand: the fingertip in the skin nearest to the tracked one, which can lie well beside the finger's middle
+    const near = flat && tips.reduce((a, b) => !a || len2(v2(b.tip, lm[id[3]])) < len2(v2(a.tip, lm[id[3]])) ? b : a, null);
+    const start = !flat ? sideRoughTip(img, W, H, fr.box) : near && len2(v2(near.tip, lm[id[3]])) < 90 ? near : {tip: lm[id[3]], u: v2(lm[id[2]], lm[id[3]]), half: 0.15 * len2(v2(lm[5], lm[17]))};
+    const o = start && sideOutline(img, W, H, start.tip, start.u, start.half), reach = 2.2 * (flat ? 0.15 * len2(v2(lm[5], lm[17])) : start ? start.half : 0);
     if (!o) continue;
+    if (!flat && f !== 'thumb') { out[f] = sideAlong(img, W, H, K, o.tip, o.u, start.half, q => to3d(q, SIDE_HEIGHT[f] * (span || SIDE_SPAN), K, pl)[2]); continue; }
     const {tip, u} = o, n = [-u[1], u[0]], tableZ = q => to3d(q, 0, K, pl)[2], perMm = K[0] / tableZ(tip);
     const at = (s, z) => [tip[0] - u[0] * s * K[0] / z, tip[1] - u[1] * s * K[0] / z];
     let centre = q => to3d(q, flat ? FH[f] : SIDE_HEIGHT[f] * (span || SIDE_SPAN), K, pl)[2];
@@ -173,7 +259,7 @@ function measureSideFrame(img, W, H, depth, K, fr, span) {
       let z = tableZ(tip), mm = null, e = null;
       const point = s => { const q = at(s, z); return ray(q[0], q[1], K).map(x => x * centre(q, s, mm)); };
       for (let it = 0; it < 4; it++) {
-        const p = at(SIDE_AT[k], z), a = sideEdge(img, W, H, p, n, 2.2 * start.half), c = sideEdge(img, W, H, p, [-n[0], -n[1]], 2.2 * start.half);
+        const p = at(SIDE_AT[k], z), a = sideEdge(img, W, H, p, n, reach), c = sideEdge(img, W, H, p, [-n[0], -n[1]], reach);
         if (a == null || c == null) { mm = null; break; }
         z = centre(p, SIDE_AT[k], mm);
         e = [[p[0] + n[0] * a, p[1] + n[1] * a], [p[0] - n[0] * c, p[1] - n[1] * c]];
@@ -181,7 +267,7 @@ function measureSideFrame(img, W, H, depth, K, fr, span) {
         mm = tubeWidth(ray(...e[0], K), ray(...e[1], K), point(SIDE_AT[k]), axis.map(x => x / l));
       }
       // the outline ends where it meets the hand or a curled neighbour: a jump, or no edge
-      if (SIDE_AT[k] > 15 && (mm == null || w[k - 1] == null || Math.abs(mm - w[k - 1]) > SIDE_JUMP)) break;
+      if (sideLeft(SIDE_AT[k], mm, w[k - 1])) break;
       if (mm == null) continue;
       w[k] = mm; lines.push(e);
     }
@@ -191,12 +277,13 @@ function measureSideFrame(img, W, H, depth, K, fr, span) {
       out[f].spots = f === 'thumb' ? {base: from(lerp2(j1, j2, 0.55))} : {base: from(lerp2(b0, j1, 0.55)), mid: from(lerp2(j1, j2, 0.5))};
     }
   }
-  return {views: out, ...(flat ? {span: norm(sub(to3d(lm[5], 15, K, pl), to3d(lm[17], 15, K, pl)))} : {fist: sideFist(img, W, H, depth, K, pl, fr.box)})};
+  return {views: out, ...(flat ? {span: norm(sub(to3d(lm[5], 15, K, pl), to3d(lm[17], 15, K, pl)))} : {fist: sideFist(img, W, H, depth, K, pl, fr.box), seen: tips.length})};
 }
-// One recorded pose (its frames measured): what it gives per finger, or why it is not used. flat: the same finger's
-// profile from the flat hand, which shows its other side.
-function judgeSidePose(pose, frames, flat, span) {
-  const need = Object.keys(SIDE_VIEWS).filter(f => SIDE_VIEWS[f].thickness === pose || SIDE_VIEWS[f].width === pose), got = {};
+// One recorded pose (its frames measured): {ok, why, got: {finger: its profile}, fine: [fingers it gives a size of]}. flatOf(f):
+// the finger's profile from the flat hand, which shows its other side. In the fan each finger is judged on its own, so one
+// of them can be used when the pose is refused for the other.
+function judgeSidePose(pose, frames, flatOf, span) {
+  const shows = (f, dim) => SIDE_VIEWS[f][dim].includes(pose), need = Object.keys(SIDE_VIEWS).filter(f => shows(f, 'thickness') || shows(f, 'width')), got = {};
   for (const f of need) {
     const v = frames.map(fr => fr.views && fr.views[f]).filter(Boolean), enough = Math.max(2, frames.length / 2);
     if (v.length < enough) continue;
@@ -205,25 +292,33 @@ function judgeSidePose(pose, frames, flat, span) {
     got[f] = {w: w.map(x => x && median(x)), shake: Math.max(0, ...w.slice(1, 14).filter(Boolean).map(sd)),
       spots: v[0].spots && Object.fromEntries(Object.keys(v[0].spots).map(k => [k, median(v.map(q => q.spots[k]))]))};
   }
-  const bad = why => ({ok: false, why, got});
+  const bad = (why, fine = []) => ({ok: false, why, got, fine}), of = key => { const v = frames.map(fr => fr[key]).filter(x => x != null); return v.length ? median(v) : null; };
   if (pose === 'flat') {
     const lost = need.filter(f => !got[f]);
     if (lost.length) return bad(`ไม่เห็นขอบ${lost.map(f => TH[f]).join(' ')} · ต้องเห็นทั้งมือในกรอบ นิ้วไม่ติดกัน บนโต๊ะสีเข้ม`);
     if (Math.max(...need.map(f => got[f].shake)) > SIDE_SHAKE) return bad('มือหรือมือถือขยับ · ถือนิ่ง ๆ แล้วถ่ายใหม่');
-    return {ok: true, got};
+    return {ok: true, got, fine: need};
   }
-  const g = got[pose], name = TH[pose];
-  if (g && g.w.filter(x => x != null).length >= 4 && g.w.filter(x => x != null).length < 8) return bad(`นิ้วอื่นบัง${name} · งอนิ้วอื่นให้ลึกขึ้น หรือเหยียด${name}ออกมาอีก`);
-  if (!g || g.w.filter(x => x != null).length < 8) return bad(`หาขอบ${name}ไม่เจอ · ให้นิ้วชี้ขึ้นขอบบนจอ อยู่ในกรอบ บนโต๊ะสีเข้ม`);
-  if (g.shake > SIDE_SHAKE) return bad('นิ้วหรือมือถือขยับ · ถือนิ่ง ๆ แล้วถ่ายใหม่');
-  const fists = frames.map(fr => fr.fist).filter(x => x != null), fist = fists.length ? median(fists) / (span || SIDE_SPAN) : null;
-  if (pose !== 'thumb' && fist > SIDE_LIFTED) return bad('มือลอยจากโต๊ะ · วางสันมือลงบนโต๊ะ แล้วถ่ายใหม่');
-  // without the flat hand nobody can tell which side this is, and a width would pass for a thickness
-  if (!flat) return bad('ยังไม่มีภาพมือแบนที่ใช้ได้ · กลับไปถ่ายมือแบนก่อน');
-  const side = SIDE_VIEWS[pose].thickness === pose, r = [1, 2, 3, 4, 5].filter(k => g.w[k] != null && flat[k] != null).map(k => side ? g.w[k] / flat[k] : flat[k] / g.w[k]);
-  g.ratio = r.length ? median(r) : null;
-  if (!(g.ratio <= SIDE_NAIL[pose]) || (side && pose !== 'little' && g.ratio > SIDE_MAYBE && fist != null && fist < SIDE_LYING)) return bad(side ? `${name}: เห็นเล็บเต็ม ไม่ใช่ด้านข้าง · ตั้งมือบนสันมือ หมุนจนเล็บหันไปทางขวา` : `${name}: เห็นด้านข้าง ท่านี้ต้องเห็นเล็บเต็ม · หมุนมือจนเล็บหันเข้าหากล้อง`);
-  return {ok: true, got};
+  const fan = pose === 'fan', fist = fan ? null : of('fist') == null ? null : of('fist') / (span || SIDE_SPAN);
+  if (!fan && of('seen') > 1) return bad(`เห็นหลายนิ้ว · เหยียด${TH[pose]}นิ้วเดียว นิ้วอื่นงอเก็บ`);
+  if (!fan && pose !== 'thumb' && fist > SIDE_LIFTED) return bad('มือลอยจากโต๊ะ · วางสันมือลงบนโต๊ะ แล้วถ่ายใหม่');
+  const wrong = f => {
+    const g = got[f], name = TH[f], n = g ? g.w.filter(x => x != null).length : 0;
+    if (fan && !g) return f === 'ring' ? 'ไม่เห็นนิ้วนางแยกจากนิ้วกลาง · พับนิ้วนางลงมาอีก ให้อยู่ระหว่างนิ้วกลางกับนิ้วก้อย' : 'ไม่เห็นนิ้วก้อย · พับนิ้วก้อยจากโคนนิ้วไปทางซ้ายให้เกือบเป็นมุมฉาก อย่าให้นิ้วโป้งบัง';
+    if (n >= 4 && n < 8) return `นิ้วอื่นบัง${name} · ${fan ? 'กางนิ้วให้ห่างกันอีก และเก็บนิ้วโป้งลงมาทางข้อมือ' : `งอนิ้วอื่นให้ลึกขึ้น หรือเหยียด${name}ออกมาอีก`}`;
+    if (n < 8) return `หาขอบ${name}ไม่เจอ · ให้นิ้วชี้ขึ้นขอบบนจอ อยู่ในกรอบ บนโต๊ะสีเข้ม`;
+    if (g.shake > SIDE_SHAKE) return 'นิ้วหรือมือถือขยับ · ถือนิ่ง ๆ แล้วถ่ายใหม่';
+    // without the flat hand nobody can tell which side this is, and a width would pass for a thickness
+    const flat = flatOf(f);
+    if (!flat) return 'ยังไม่มีภาพมือแบนที่ใช้ได้ · กลับไปถ่ายมือแบนก่อน';
+    const side = shows(f, 'thickness'), r = [1, 2, 3, 4, 5].filter(k => g.w[k] != null && flat[k] != null).map(k => side ? g.w[k] / flat[k] : flat[k] / g.w[k]);
+    g.ratio = r.length ? median(r) : null;
+    if (!(g.ratio <= SIDE_NAIL[f]) || (side && f !== 'little' && g.ratio > SIDE_MAYBE && fist != null && fist < SIDE_LYING))
+      return side ? `${name}: เห็นเล็บเต็ม ไม่ใช่ด้านข้าง · ตั้งมือบนสันมือ หมุนจนเล็บหันไปทาง${fan ? 'ขอบบนจอ' : 'ขวา'}` : `${name}: เห็นด้านข้าง ท่านี้ต้องเห็นเล็บเต็ม · หมุนมือจนเล็บหันเข้าหากล้อง`;
+    return '';
+  };
+  const why = need.map(wrong), fine = need.filter((_, i) => !why[i]);                         // the little finger first: without it the ring finger is not found either
+  return fine.length === need.length ? {ok: true, got, fine} : bad(why.reverse().find(Boolean), fine);
 }
 // A profile's value s mm from the tip, or null; up to `past` mm beyond the last spot seen it is that spot's value.
 function sideAt(profile, s, past) {
@@ -234,7 +329,7 @@ function sideAt(profile, s, past) {
   return profile[i] == null || profile[i + 1] == null ? null : profile[i] + (profile[i + 1] - profile[i]) * (x - i);
 }
 // A whole recording. frames: [{pose, set, take, views | error}]. The result is what the 3D hand reads:
-//   {v: 1, at: SIDE_AT, measured: [fingers with a thickness], poses: [{pose, set, take, ok, why, mm}],
+//   {v: 2, app: VERSION, at: SIDE_AT, measured: [fingers with a thickness], poses: [{pose, set, take, ok, why, sizes: {finger: mm 15 mm from its tip}, ratio: {finger: thickness/width there}}],
 //    fingers: {index: {width: [mm at each `at`, or null], thickness: [...], ratio, base: {at, width, thickness, est}, mid: {...}, sets, spread}}}
 // base and mid are the spots of index_width and index_width2 in a scan. ratio: thickness over width at the last 3 spots
 // where both were seen. est: the side view does not reach that spot (curled neighbours hide it), so the thickness there
@@ -248,13 +343,17 @@ function summarizeSide(frames) {
   }
   const all = [...groups.values()], order = g => g.pose === 'flat' ? 0 : 1, mean = v => v.reduce((a, b) => a + b, 0) / v.length;
   const flats = all.filter(g => g.pose === 'flat').map(g => Object.assign(g, judgeSidePose('flat', g.frames))).filter(g => g.ok);
-  const merge = profiles => profiles.length ? SIDE_AT.map((_, k) => { const v = profiles.map(p => p[k]).filter(x => x != null); return v.length === profiles.length ? mean(v) : null; }) : null;
+  // the mean of several sets; where only some of them still see the finger, their way on from the spot before
+  const merge = profiles => { const out = []; if (!profiles.length) return null;
+    SIDE_AT.forEach((_, k) => { const v = profiles.map(p => p[k]).filter(x => x != null), on = profiles.filter(p => k && p[k] != null && p[k - 1] != null);
+      out.push(v.length === profiles.length ? mean(v) : on.length && out[k - 1] != null ? out[k - 1] + mean(on.map(p => p[k] - p[k - 1])) : null); });
+    return out; };
   const flatOf = f => merge(flats.map(g => g.got[f].w));
   const spans = flats.flatMap(g => g.frames.map(fr => fr.span)).filter(Boolean), span = spans.length ? median(spans) : null;
-  for (const g of all) if (g.pose !== 'flat') Object.assign(g, judgeSidePose(g.pose, g.frames, flatOf(g.pose), span));
+  for (const g of all) if (g.pose !== 'flat') Object.assign(g, judgeSidePose(g.pose, g.frames, flatOf, span));
   const fingers = {};
   for (const [f, view] of Object.entries(SIDE_VIEWS)) {
-    const seen = pose => all.filter(g => g.pose === pose && g.ok).map(g => g.got[f].w), out = {};
+    const seen = poses => all.filter(g => poses.includes(g.pose) && g.fine.includes(f)).map(g => g.got[f].w), out = {};
     for (const dim of ['width', 'thickness']) out[dim] = merge(seen(view[dim]));
     const own = seen(view.thickness);
     out.sets = own.length;
@@ -270,8 +369,9 @@ function summarizeSide(frames) {
     fingers[f] = out;
   }
   const poses = all.sort((a, b) => a.set - b.set || order(a) - order(b)).map(g => ({pose: g.pose, set: g.set, take: g.take, ok: g.ok, why: g.why || '',
-    mm: g.ok && g.pose !== 'flat' ? g.got[g.pose].w[4] : null, ratio: g.got[g.pose] ? g.got[g.pose].ratio ?? null : null}));
-  return {v: 1, at: SIDE_AT, poses, fingers, measured: Object.keys(fingers).filter(f => fingers[f].thickness)};
+    sizes: g.pose === 'flat' ? {} : Object.fromEntries(g.fine.map(f => [f, g.got[f].w[4]]).filter(([, x]) => x != null)),
+    ratio: g.pose === 'flat' ? {} : Object.fromEntries(Object.entries(g.got).filter(([, q]) => q.ratio != null).map(([f, q]) => [f, q.ratio]))}));
+  return {v: 2, app: VERSION, at: SIDE_AT, poses, fingers, measured: Object.keys(fingers).filter(f => fingers[f].thickness)};
 }
 // Puts the thickness measured from the side into a scan's summary, in place of the one estimated from the width, with the
 // circumference of the ellipse the two make. side: summarizeSide's result for the same hand, or null (nothing changes).
@@ -313,15 +413,18 @@ async function sideFromFrames(man, file) {
   const W = man.image.w, H = man.image.h, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d', {willReadFrequently: true});
   const grab = async fr => { const bmp = await createImageBitmap(await file(fr.jpg)); g.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close(); };
-  for (const [i, fr] of man.frames.entries()) {
+  // only the latest take of every pose counts
+  const key = fr => fr.set + ' ' + fr.pose, last = {}; for (const fr of man.frames) last[key(fr)] = Math.max(last[key(fr)] || 0, fr.take || 0);
+  const frames = man.frames.filter(fr => (fr.take || 0) === last[key(fr)]);
+  for (const [i, fr] of frames.entries()) {
     if (sideSeen.has(fr.jpg)) continue;
-    say(`วัดภาพ ${i + 1}/${man.frames.length}`, 0.05 + 0.85 * i / man.frames.length);
+    say(`วัดภาพ ${i + 1}/${frames.length}`, 0.05 + 0.85 * i / frames.length);
     await grab(fr);
     const data = new Float32Array(await (await file(fr.depth)).arrayBuffer()).map(x => x * 1000);     // metres -> mm
     const spans = [...sideSeen.values()].map(s => s.span).filter(Boolean);                               // the flat hand is always taken first
     sideSeen.set(fr.jpg, {pose: fr.pose, set: fr.set, take: fr.take, ...measureSideFrame(g.getImageData(0, 0, W, H).data, W, H, {w: man.depth.w, h: man.depth.h, data}, fr.K, fr, spans.length ? median(spans) : null)});
   }
-  const side = summarizeSide(man.frames.map(fr => sideSeen.get(fr.jpg)));
+  const side = summarizeSide(frames.map(fr => sideSeen.get(fr.jpg)));
   if (!window.sideLive) {
     const sum = {_down: false};
     for (const [k] of METRICS) sum[k] = null;
