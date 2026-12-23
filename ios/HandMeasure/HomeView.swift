@@ -78,6 +78,11 @@ struct HomeView: View {
                 }
             }
             .navigationTitle("วัดมือ")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Text("เวอร์ชัน \(AppVersion.now)").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             .navigationDestination(for: URL.self) { url in
                 ResultView(scanURL: url)
             }

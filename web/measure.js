@@ -2,6 +2,10 @@
 // (ios/HandMeasure/Engine/engine.html, built by tools/make_engine.py with web/engine_main.js). It measures one frame
 // from a colour image, LiDAR depth and the 21 tracked hand points (measureFrame), sums frames up (summarize) and fills
 // the results table. It needs the result section of index.html (<section id="out">) and the #status / #prog elements.
+// The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
+// copies it into the app). The first number goes up when measured values change, the second when only the rest of the
+// app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
+const VERSION = '8.1';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
