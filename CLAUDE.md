@@ -133,7 +133,7 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
   - Not measured, so the same proportions for everyone: where the knuckles sit across the palm (up to about 3 mm between the hands scanned), the
     thumb's root and metacarpal, the side view of the palm. Without a side recording the finger thickness is the width times `THICK`, one hand's ratio.
   - About 0.6 s for a surface at 2 mm on the notebook, not timed on the iPhone. No limits on the joint angles yet, no nails, and nobody outside the team
-    has judged the look (E4-03). `models/README.md` calls +X the user's right; with +Y up and +Z forward it is the left. Settle that before the grips.
+    has judged the look (E4-03). +X is the holder's left, as in `models/README.md` (corrected on `main` in #17).
 - Hand length is now what a **tape laid on the skin** reads (owner, 2026-12-23; differences in mm, never the sizes here):
   - The owner's new tape sizes for two hands were 7-12 longer than the app, and the app's width 1-4 too large. The scale was
     not it: in the same scans a laptop lid of 253.5 (maker's figure) measured 254.0 (sd 0.4) and a 420 mouse pad 417.1.

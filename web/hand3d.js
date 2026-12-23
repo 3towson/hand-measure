@@ -31,7 +31,9 @@ const Hand3D = (() => {
   };
   // finger thickness / width, from the tip to the base: one hand's side recording (2026-12-23), so a guess for anyone else
   const THICK = [[0.1, 0.82], [0.4, 0.91], [0.75, 1.03]];
-  const PALM_T = 0.32, THUMB = 0.37;                         // palm thickness / hand width, thumb (knuckle to tip) / hand length
+  // palm thickness / hand width, thumb (knuckle to tip) / hand length as a tape reads it (0.32-0.39 on the three hands scanned:
+  // a guessed thumb can be 6 mm off)
+  const PALM_T = 0.32, THUMB = 0.35;
   // Hand length is a tape's, down the skin from the wrist crease (measure.js, alongSkin). In a straight line the hand is
   // about this much shorter (mm; SKIN_EXTRA there), and that line is what places the knuckles.
   const TAPE_OVER = 5.1, TAPE_EXTRA = 1.7;
