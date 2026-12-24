@@ -69,10 +69,12 @@ enum ScanStore {
         guard let last = rounds.keys.max() else { return [] }
         var out: [FlatHand] = []
         for set in 1...FingerSideModel.sets where rounds[set] != nil {
-            for (take, source) in (set == last ? [set] : [last, set]).enumerated() {
-                let all = rounds[source] ?? [], step = max(1, all.count / FingerSideModel.perPose)
-                for f in stride(from: 0, to: all.count, by: step).prefix(FingerSideModel.perPose).map({ all[$0] }) {
-                    out.append(FlatHand(set: set, take: take, frame: f))
+            let sources: [Int] = set == last ? [set] : [last, set]
+            for take in sources.indices {
+                let all: [[String: Any]] = rounds[sources[take]] ?? []
+                let step = max(1, all.count / FingerSideModel.perPose)
+                for k in 0..<min(all.count, FingerSideModel.perPose) {
+                    out.append(FlatHand(set: set, take: take, frame: all[k * step]))
                 }
             }
         }
