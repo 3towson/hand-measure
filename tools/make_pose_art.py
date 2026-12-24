@@ -50,11 +50,13 @@ PICTURES = {
 <path d="M96 290 L100 90 C100 62 112 48 126 48 C140 48 152 62 152 90 L156 290" {SHAPE}/>
 <path d="M110 92 C108 66 116 58 126 58 C136 58 144 66 142 92 C138 102 114 102 110 92 Z" fill="{NAIL}" stroke="{LINE}" stroke-width="3"/>
 <path d="M108 160 q18 8 36 0 M108 172 q18 8 36 0" {FOLD}/>''',
-    'thumb': EDGE_FIST + f'''
-<rect x="58" y="308" width="80" height="44" rx="22" {SHAPE}/>
-<path d="M112 420 C104 360 118 330 124 280 L122 120 C120 78 132 54 150 54 C170 54 180 78 180 120 L188 226 C222 250 240 330 262 420 Z" {SHAPE}/>
-<path d="M134 104 C132 76 140 66 151 66 C162 66 170 76 168 104 C164 114 138 114 134 104 Z" fill="{NAIL}" stroke="{LINE}" stroke-width="3"/>
-<path d="M134 164 q17 8 36 0" {FOLD}/>''',
+    # the closed hand palm down, the thumb laid on the table beside it, the whole nail up
+    'print': f'''
+<path d="M150 250 C196 214 262 226 280 268 C296 312 276 360 268 420 L136 420 C128 372 118 300 150 250 Z" {SHAPE}/>
+<path d="M176 262 q14 -26 34 -8 M212 252 q18 -22 34 0 M246 262 q18 -14 28 10" {FOLD}/>
+<path d="M120 420 C104 372 96 330 98 286 L94 118 C92 78 104 54 122 54 C142 54 154 78 154 118 L158 236 C170 286 168 340 172 420 Z" {SHAPE}/>
+<path d="M106 104 C104 76 112 66 123 66 C134 66 142 76 141 104 C137 114 110 114 106 104 Z" fill="{NAIL}" stroke="{LINE}" stroke-width="3"/>
+<path d="M107 166 q17 8 36 0 M106 178 q18 8 38 0" {FOLD}/>''',
     'flat': f'''
 <rect x="66" y="112" width="34" height="150" rx="17" transform="rotate(-12 83 262)" {SHAPE}/><rect x="102" y="66" width="37" height="190" rx="18" transform="rotate(-3 120 256)" {SHAPE}/>
 <rect x="142" y="46" width="38" height="210" rx="19" {SHAPE}/><rect x="184" y="68" width="37" height="190" rx="18" transform="rotate(5 202 256)" {SHAPE}/>

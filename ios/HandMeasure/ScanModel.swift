@@ -28,7 +28,8 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     static let straightFrames = 12                 // frames from straight above that make one round
     /// A scan is 3 placements: after each round the hand is lifted and put down again, and the engine averages the
     /// rounds. Frames of one placement agree within about 0.5 mm, but placing the hand again changed hand length by up
-    /// to about 2 mm (2026-12-17), so it is the placements that have to be averaged.
+    /// to about 2 mm (2026-12-17), so it is the placements that have to be averaged. It need not come back to the same
+    /// place: once it lies still the app makes a new outline and starts the round by itself.
     static let rounds = 3
     @Published var round = 1                       // the placement being scanned
     @Published var roundSaved = 0                  // frames saved in this round
@@ -59,7 +60,9 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     private var restInView = true
     private var liftLooks = 0
     private var roundEnd: TimeInterval = 0
-    private var lifts: [[String: Any]] = []        // how each lift was seen, written to manifest.json
+    private var lifts: [[String: Any]] = []        // how each lift was seen and the next round started, written to manifest.json
+    private var settling: [(t: TimeInterval, at: simd_float3)] = []    // after a lift: where the palm has lain in the last looks
+    private var nextAsked = false                  // the next round was started with the button, not by the hand lying still
 
     static let jointOrder: [VNHumanHandPoseObservation.JointName] = [
         .wrist, .thumbCMC, .thumbMP, .thumbIP, .thumbTip,
@@ -134,13 +137,26 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         message = "รอบ 1/\(ScanModel.rounds): ถือมือถือนิ่ง ๆ ตรงเหนือมือ ให้มืออยู่ในกรอบ"
     }
 
-    /// The hand has been lifted and put down again: scan the next round.
-    func nextRound() {
+    /// The button for the next round, for when the app does not start it by itself: a new outline first, then the round.
+    func startNextRound() {
+        guard scanning, betweenRounds, lifted, canCapture, !makingTemplate else { return }
+        nextAsked = true
+        makingTemplate = true
+    }
+
+    /// The hand has been lifted and put down again, wherever it is now, and has its new outline: scan the next round.
+    private func nextRound(at t: TimeInterval) {
         guard scanning, betweenRounds, lifted, round < ScanModel.rounds else { return }
+        if var last = lifts.popLast() {
+            last["again"] = t - roundEnd
+            last["button"] = nextAsked
+            lifts.append(last)
+        }
         round += 1
         roundSaved = 0
         betweenRounds = false
-        message = "รอบ \(round)/\(ScanModel.rounds): ถือมือถือนิ่ง ๆ ตรงเหนือมือ ให้มืออยู่ในกรอบ"
+        tick.impactOccurred(intensity: 1)
+        message = "รอบ \(round)/\(ScanModel.rounds): ถือมือถือนิ่ง ๆ ตรงเหนือมือ"
     }
 
     func cancel() {
@@ -427,17 +443,34 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         liftLooks = moved.count >= 3 ? liftLooks + 1 : 0
         guard liftLooks >= 3 else { return }
         lifted = true
+        // The old outline goes. Until version 13 the hand had to come back into it, which was hard to do (the owner, 2026-12-25) and
+        // of no use: a round is measured by itself, and it is the different placements that make the mean better.
+        clearTemplate()
+        settling = []
+        nextAsked = false
         lifts.append(["after": round, "seconds": frame.timestamp - roundEnd, "mm": change.map { Double($0 * 1000) }])
         tick.impactOccurred(intensity: 1)
     }
 
-    private func betweenMessage(ready: Bool, hint: String?) -> String {
+    private func betweenMessage(_ problem: String?) -> String {
         if !lifted {
             return restInView ? "รอบ \(round) เสร็จ ยกมือขึ้นให้พ้นโต๊ะ แล้วค่อยวางลงใหม่"
                               : "ถือมือถือกลับมาเหนือที่วางมือเดิม แล้วยกมือขึ้นให้พ้นโต๊ะ"
         }
-        if ready { return "วางมือใหม่แล้ว กด สแกนรอบ \(round + 1)" }
-        return "ยกมือแล้ว วางมือลงใหม่ให้ตรงกรอบ" + (hint.map { "\n" + $0 } ?? "")
+        if let problem = problem { return "วางมือลงตรงไหนก็ได้ ไม่ต้องตรงที่เดิม\n" + problem }
+        return "วางมือให้นิ่ง เดี๋ยวแอปเริ่มรอบ \(round + 1) ให้เอง"
+    }
+
+    /// After a lift: has the hand come to rest on the table? The palm's middle, in the world, stays within settleMove for
+    /// settleTime. (A resting palm moved 1.3 mm in a second at the median and under 2.5 in 95% of 882 looks at old scans.)
+    private static let settleMove: Float = 0.005, settleTime = 0.8
+    private func settled(_ frame: ARFrame, _ hand: [CGPoint], W: CGFloat, H: CGFloat) -> Bool {
+        let ids = ScanModel.liftSpots[0], n = CGFloat(ids.count)
+        let x = ids.reduce(CGFloat(0)) { $0 + hand[$1].x } / n, y = ids.reduce(CGFloat(0)) { $0 + hand[$1].y } / n
+        guard case .normal = frame.camera.trackingState, let p = ScanModel.surface(frame, Float(x), Float(y), W: W, H: H) else { settling = []; return false }
+        if let first = settling.first, simd_distance(first.at, p) > ScanModel.settleMove { settling = [] }
+        settling.append((t: frame.timestamp, at: p))
+        return settling.count >= 4 && frame.timestamp - settling[0].t >= ScanModel.settleTime
     }
 
     private func handle(frame: ARFrame, hand: [CGPoint]?, edge: [CGPoint]?, triedEdge: Bool, W: CGFloat, H: CGFloat, display: CGAffineTransform) {
@@ -448,7 +481,11 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             handFits = false
             canCapture = false
             skip("no hand")
-            if betweenRounds { message = betweenMessage(ready: false, hint: nil) }
+            settling = []
+            if betweenRounds {
+                makingTemplate = false
+                message = betweenMessage("ให้เห็นทั้งมือและข้อมือในจอ")
+            }
             else {
                 message = scanning ? "ไม่เห็นมือ ให้เห็นทั้งมือและข้อมือ" :
                     (template == nil ? "วางมือบนโต๊ะ ให้เห็นทั้งมือและข้อมือ" : "วางมือให้อยู่ในกรอบ ให้เห็นทั้งมือและข้อมือ")
@@ -489,14 +526,19 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         let outlineHint = template.flatMap { ScanModel.fitHint(ScanModel.fit(points, $0)) }
         handFits = template != nil && outlineHint == nil
 
+        // what keeps a scan or its next round from starting, worst first
+        let problem: String?
+        if !inside { problem = "ให้เห็นทั้งมือและข้อมือในจอ" }
+        else if !wristInView { problem = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ" }
+        else if !straight { problem = "เหยียดนิ้วให้ตรง แนบโต๊ะ" }
+        else if !rightSide { problem = sideHint }
+        else if !spreadOK { problem = spreadHint }
+        else if guide == nil { problem = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ" }
+        else if let b = brightness, b < ScanModel.minBrightness, !torchOn { problem = "มืดไป รอยพับข้อมือจะไม่ชัด กดปุ่ม ไฟฉาย หรือเปิดไฟห้อง" }
+        else { problem = nil }
+
         if !scanning {
-            if !inside { message = "ให้เห็นทั้งมือและข้อมือในจอ" }
-            else if !wristInView { message = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ" }
-            else if !straight { message = "เหยียดนิ้วให้ตรง แนบโต๊ะ" }
-            else if !rightSide { message = sideHint }
-            else if !spreadOK { message = spreadHint }
-            else if guide == nil { message = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ" }
-            else if let b = brightness, b < ScanModel.minBrightness, !torchOn { message = "มืดไป รอยพับข้อมือจะไม่ชัด กดปุ่ม ไฟฉาย หรือเปิดไฟห้อง" }
+            if let problem = problem { message = problem }
             else if template == nil {
                 if !canCapture { message = String(format: "ถือมือถือให้ตรงเหนือมือ (เอียงอยู่ %.0f°) แล้วกด ถ่ายกรอบมือ", tilt) }
                 else { message = makingTemplate ? "ถือนิ่ง ๆ กำลังทำกรอบมือ…" : "พร้อมแล้ว กด ถ่ายกรอบมือ" }
@@ -506,7 +548,13 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             return
         }
         if betweenRounds {                                          // nothing is saved until the next round starts
-            message = betweenMessage(ready: handReady && handFits, hint: outlineHint)
+            guard lifted else { message = betweenMessage(nil); return }
+            if template != nil { nextRound(at: frame.timestamp); return }      // the outline of the hand as it lies now is made
+            var wait = problem ?? (canCapture ? nil : String(format: "ถือมือถือให้ตรงเหนือมือ (เอียงอยู่ %.0f°)", tilt))
+            if wait == nil, let up = palmHeight(frame: frame, hand: hand, W: W, H: H), up > 0.06 { wait = "วางมือให้แนบโต๊ะ" }
+            if wait != nil { settling = []; makingTemplate = false }
+            else if settled(frame, hand, W: W, H: H) { makingTemplate = true }
+            message = betweenMessage(wait)
             return
         }
         guard inside else { skip("hand out of view"); message = "ให้เห็นทั้งมือและข้อมือในจอ"; return }
@@ -544,7 +592,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             roundEnd = frame.timestamp
             rememberRest(frame, hand, W: W, H: H)
             tick.impactOccurred(intensity: 1)
-            message = betweenMessage(ready: false, hint: nil)
+            message = betweenMessage(nil)
             return
         }
         message = outlineHint ?? "รอบ \(round)/\(ScanModel.rounds): ถือนิ่ง ๆ ไว้ ตรงเหนือมือ"

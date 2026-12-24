@@ -216,6 +216,8 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
+/// The result of a scan, and the way on from there: length and width, then finger thickness (FingerSideCamera), then the 3D hand.
+/// Also the result of a side recording by itself.
 struct ResultView: View {
     let scanURL: URL
     @StateObject private var holder = BridgeHolder()
@@ -226,15 +228,23 @@ struct ResultView: View {
     @State private var person = ""
     @State private var typed = ""
     @State private var naming = false
+    @State private var hasThickness = false                // this person's fingers were measured from the side, by this version
+    @State private var takingThickness = false
+    @State private var sidesBefore = 0                     // side recordings there were when the camera screen opened
+    @State private var showHand = false
+    @State private var thenHand = false                    // the thickness was just taken: show the 3D hand once the scan is measured again
+    private var isScan: Bool { scanURL.deletingLastPathComponent().lastPathComponent != ScanStore.sideRoot.lastPathComponent }
 
     final class BridgeHolder: ObservableObject {
         var bridge: EngineBridge?
+        @Published var measured = false     // the page has answered, with values or without
         @Published var has3D = false        // the scan is measured and has what the 3D hand needs
         func get(_ dir: URL) -> EngineBridge {
             if let b = bridge, b.scanDir == dir { return b }
             let b = EngineBridge(scanDir: dir)
             b.onStatus = { [weak self] _ in
                 self?.has3D = FileManager.default.fileExists(atPath: dir.appendingPathComponent("hand.json").path)
+                self?.measured = true
             }
             bridge = b
             return b
@@ -245,8 +255,8 @@ struct ResultView: View {
     /// thickness is from another version and does not count: it is measured first, else the scan would be saved with
     /// thickness estimated from the width.
     private func measure() {
-        let isSide = scanURL.deletingLastPathComponent().lastPathComponent == ScanStore.sideRoot.lastPathComponent
-        if !isSide && !person.isEmpty { thickness.start(person: person) }
+        holder.measured = false
+        if isScan && !person.isEmpty { thickness.start(person: person) }
         if thickness.bridge != nil {
             ready = false
         } else if ready {
@@ -260,20 +270,8 @@ struct ResultView: View {
         if ready {
             VStack(spacing: 0) {
                 EngineWebView(scanDir: scanURL, bridge: holder.get(scanURL))
-                    .ignoresSafeArea(edges: holder.has3D ? Edge.Set() : Edge.Set.bottom)
-                if holder.has3D {
-                    NavigationLink {
-                        HandView(scanURL: scanURL, person: person)
-                    } label: {
-                        Label("ดูมือ 3D", systemImage: "hand.raised.fill")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .padding(.horizontal)
-                    .padding(.vertical, 8)
-                }
+                    .ignoresSafeArea(edges: isScan && holder.measured ? Edge.Set() : Edge.Set.bottom)
+                if isScan && holder.measured { next }
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)             // the button stays below the number pad
         } else {
@@ -292,13 +290,71 @@ struct ResultView: View {
         }
     }
 
+    /// The way on: finger thickness first, then the 3D hand.
+    private var next: some View {
+        VStack(spacing: 8) {
+            if !holder.has3D {
+                Text("ไม่ได้ความยาวหรือความกว้างมือ กลับไปสแกนใหม่ก่อน")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            } else if hasThickness || person.isEmpty {
+                step("ดูมือ 3D", "hand.raised.fill") { showHand = true }
+                    .buttonStyle(.borderedProminent)
+                if !person.isEmpty {
+                    step("วัดความอ้วนนิ้วใหม่", "camera") { takeThickness() }
+                        .buttonStyle(.bordered)
+                }
+            } else {
+                step("ต่อไป: วัดความอ้วนนิ้ว", "camera") { takeThickness() }
+                    .buttonStyle(.borderedProminent)
+                step("ข้ามไปดูมือ 3D (ความอ้วนนิ้วเป็นค่าประมาณ)", "hand.raised") { showHand = true }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .controlSize(.large)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+    }
+
+    private func step(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func takeThickness() {
+        sidesBefore = ScanStore.list(in: ScanStore.sideRoot).count
+        takingThickness = true
+    }
+
+    private func lookForThickness() { hasThickness = ScanStore.side(of: person) != nil }
+
     var body: some View {
         page
             .navigationTitle(person.isEmpty ? "ผลวัดมือ" : "มือของ \(person)")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 person = People.name(of: scanURL)
+                lookForThickness()
                 if !ready { measure() }
+            }
+            .onChange(of: holder.measured) { _, measured in
+                guard measured else { return }
+                lookForThickness()
+                if thenHand && holder.has3D { showHand = true }
+                thenHand = false
+            }
+            .navigationDestination(isPresented: $showHand) {
+                HandView(scanURL: scanURL, person: person)
+            }
+            .fullScreenCover(isPresented: $takingThickness, onDismiss: {
+                // also after a recording that was broken off: the fingers it gave count
+                if thenHand || ScanStore.list(in: ScanStore.sideRoot).count != sidesBefore { measure() }
+            }) {
+                FingerSideCamera(scan: scanURL) { thenHand = true }
             }
             .onChange(of: thickness.bridge == nil) { _, none in
                 if none { ready = true }

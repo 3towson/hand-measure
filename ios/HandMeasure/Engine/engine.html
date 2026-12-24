@@ -2664,8 +2664,8 @@ function sideColours(img, W, H, depth, K, pl, box, flat, lies) {
     // of the table's, either of which may be dimmed. A raised finger ends where the two are equal. Beside a finger that lies on the
     // table its shadow is skin-coloured too, from the light it throws back, and that point lies 0.4-0.5 mm too far out on each side:
     // there the edge is where the skin's light alone has fallen to half. (Real flat hands on five light surfaces against the dark mat:
-    // 1 mm too wide the first way; the second way 0.3 off on average, 0.8 in the worst scan. Raised fingers on painted tables: 0.1 off the first way, 0.4 too
-    // thin the second. No real side view on a light table yet.)
+    // 1 mm too wide the first way; the second way 0.3 off on average, 0.8 in the worst scan. Raised fingers on painted tables: 0.1-0.5 too thin the first way,
+    // 0.4 more the second. No real side view on a light table yet.)
     const inside = [], outside = [];
     for (let k = 6; k <= 14; k++) if (last - k >= 0) inside.push(lit(last - k));
     for (let k = 5; k <= 13 && !on(last + k); k++) outside.push(lit(last + k));

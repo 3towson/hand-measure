@@ -6,7 +6,7 @@ The hand's own pixels and the LiDAR depth stay, so the sizes of the untouched re
 mixed as light (a pixel at the hand's edge is part hand, part table), with a cast shadow and a dark rim beside the hand.
 Prints per table which poses were refused and how far widths and thicknesses are off: differences in mm only.
 What it cannot show: how LiDAR reads another table, and light a pale table throws back onto the hand. Nothing is saved.
-Needs numpy, pillow and playwright.
+Only for recordings whose dark mat reaches the edge of the picture. Needs numpy, pillow and playwright.
 """
 import argparse, io, json, os, sys
 from concurrent.futures import ProcessPoolExecutor
@@ -34,7 +34,7 @@ def cut(img):
             ImageDraw.floodfill(small, edge, 2)      # the table; what stays 0 is a fold inside the hand
     solid = np.asarray(small.resize(img.shape[1::-1], Image.NEAREST)) != 2
     if not .05 < solid.mean() < .8:
-        raise SystemExit(f'the hand was not cut out ({solid.mean():.2f} of the picture)')
+        raise SystemExit(f'the hand was not cut out ({solid.mean():.2f} of the picture): the dark mat has to reach the edge of the picture')
     near = box(solid.astype(np.float32), 5)
     sure, out = (near > .999).astype(np.float32), (near < .001).astype(np.float32)
     mean = lambda sel: box(lin * sel[..., None], 14) / np.maximum(box(sel, 14), 1e-3)[..., None]

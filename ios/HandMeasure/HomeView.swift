@@ -35,19 +35,15 @@ struct HomeView: View {
                 }
 
                 Section("วิธีสแกน") {
-                    Label("หงายมือขวาบนโต๊ะสีเข้ม แขนท่อนล่างวางราบแนวเดียวกับมือ ข้อมือตรง นิ้วเหยียดตรง ห่างกันนิดเดียวพอไม่ติดกัน อย่ากางกว้าง", systemImage: "1.circle")
+                    Label("หงายมือขวาบนโต๊ะแข็งเรียบที่สีต่างจากมือ แขนท่อนล่างวางราบแนวเดียวกับมือ ข้อมือตรง นิ้วเหยียดตรง ห่างกันนิดเดียวพอไม่ติดกัน อย่ากางกว้าง", systemImage: "1.circle")
                     Label("ถือมือถือตรงเหนือมือราว 30–35 ซม. ให้เห็นทั้งมือและข้อมือ แล้วกด ถ่ายกรอบมือ", systemImage: "2.circle")
-                    Label("กด เริ่มสแกน ถือนิ่ง ๆ จนมือถือสั่นแรง (ครบ 12 ภาพ) แล้วยกมือขึ้นให้พ้นโต๊ะ วางใหม่ในกรอบ กด สแกนรอบถัดไป จนครบ 3 รอบ (ถ้ายังไม่ยกมือ ปุ่มจะกดไม่ได้)", systemImage: "3.circle")
+                    Label("กด เริ่มสแกน ถือนิ่ง ๆ จนมือถือสั่นแรง (ครบ 12 ภาพ) แล้วยกมือขึ้นให้พ้นโต๊ะ วางลงใหม่ตรงไหนก็ได้ พอมือนิ่งแอปจะเริ่มรอบถัดไปเอง จนครบ 3 รอบ", systemImage: "3.circle")
                     Label("มือต้องแนบโต๊ะและนิ่งตลอด เปิดไฟให้สว่าง ให้เห็นรอยพับข้อมือชัด", systemImage: "4.circle")
+                    Label("ได้ความยาวและความกว้างแล้ว กด ต่อไป เพื่อวัดความอ้วนนิ้ว \(FingerSideModel.poses.count - 1) ท่า เสร็จแล้วแอปจะโชว์มือ 3D", systemImage: "5.circle")
                 }
                 .font(.subheadline)
 
                 Section("ทดลอง") {
-                    NavigationLink {
-                        FingerSideView()
-                    } label: {
-                        Label("ความหนานิ้วจากด้านข้าง", systemImage: "hand.point.up.left")
-                    }
                     NavigationLink {
                         FrontDepthView()
                     } label: {
@@ -60,6 +56,11 @@ struct HomeView: View {
                         ErrorsView()
                     } label: {
                         Label("สรุปความคลาดเคลื่อน", systemImage: "ruler")
+                    }
+                    NavigationLink {
+                        FingerSideView()
+                    } label: {
+                        Label("ความอ้วนนิ้วที่ถ่ายไว้", systemImage: "hand.point.up.left")
                     }
                     if scans.isEmpty {
                         Text("ยังไม่มี").foregroundStyle(.secondary)

@@ -15,7 +15,7 @@ enum ScanStore {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return docs.appendingPathComponent("Scans", isDirectory: true)
     }
-    /// Recordings of the finger-thickness experiment (FingerSideView), kept apart from the scans.
+    /// Recordings of finger thickness (FingerSideView), kept apart from the scans.
     static var sideRoot: URL { root.deletingLastPathComponent().appendingPathComponent("SideScans", isDirectory: true) }
 
     static func list(in root: URL = ScanStore.root) -> [URL] {
@@ -38,6 +38,45 @@ enum ScanStore {
             most = side.measured.count
         }
         return best
+    }
+
+    /// One frame of a scan that stands in for the flat hand of a side recording (FingerSideModel): the set and take it goes into.
+    struct FlatHand {
+        let set: Int
+        let take: Int
+        let frame: [String: Any]       // its entry in the scan's manifest.json
+    }
+
+    /// The person's newest scan whose rounds can be the flat hand of a thickness recording.
+    static func newestScan(of person: String) -> URL? {
+        guard !person.isEmpty else { return nil }
+        return list().first { People.name(of: $0) == person && !flatHands(of: $0).isEmpty }
+    }
+
+    /// The flat hands of a scan: six frames of its first round for set 1, of its second for set 2, each with the last round as
+    /// the take before it. (Of the takes of one pose the engine uses the newest it accepts.) Empty for a scan with the back of
+    /// the hand up, or from before the rounds.
+    static func flatHands(of scan: URL) -> [FlatHand] {
+        guard let data = try? Data(contentsOf: scan.appendingPathComponent("manifest.json")),
+              let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              manifest["palmUp"] as? Bool ?? false, let frames = manifest["frames"] as? [[String: Any]] else { return [] }
+        var rounds: [Int: [[String: Any]]] = [:]
+        for f in frames {
+            guard let round = f["round"] as? Int, f["depth"] is String, f["jpg"] is String, (f["lm"] as? [Any])?.count == 21 else { continue }
+            rounds[round, default: []].append(f)
+        }
+        rounds = rounds.filter { $0.value.count >= 6 }
+        guard let last = rounds.keys.max() else { return [] }
+        var out: [FlatHand] = []
+        for set in 1...FingerSideModel.sets where rounds[set] != nil {
+            for (take, source) in (set == last ? [set] : [last, set]).enumerated() {
+                let all = rounds[source] ?? [], step = max(1, all.count / FingerSideModel.perPose)
+                for f in stride(from: 0, to: all.count, by: step).prefix(FingerSideModel.perPose).map({ all[$0] }) {
+                    out.append(FlatHand(set: set, take: take, frame: f))
+                }
+            }
+        }
+        return out
     }
 
     /// side.json of a side recording, if this version of the app wrote it. Version 9 made fingers too thick where LiDAR lost
@@ -201,6 +240,42 @@ final class ScanWriter {
             DispatchQueue.main.async { self.inFlight -= 1 }
         }
         return true
+    }
+
+    /// Takes frames of a saved scan into this recording, as its flat hands: their files are copied, so the recording can be
+    /// measured without the scan.
+    func adopt(_ hands: [ScanStore.FlatHand], from scan: URL) {
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            var copied: [String: String] = [:]             // a round can serve both sets
+            func copy(_ name: String?) -> String? {
+                guard let name = name else { return nil }
+                if let done = copied[name] { return done }
+                let new = "s" + name
+                guard (try? FileManager.default.copyItem(at: scan.appendingPathComponent(name), to: self.dir.appendingPathComponent(new))) != nil else { return nil }
+                copied[name] = new
+                return new
+            }
+            for hand in hands {
+                guard let jpg = copy(hand.frame["jpg"] as? String), let depth = copy(hand.frame["depth"] as? String) else { continue }
+                var entry = hand.frame
+                entry.removeValue(forKey: "conf")
+                entry["jpg"] = jpg
+                entry["depth"] = depth
+                entry["pose"] = "flat"                     // in a side recording the pose of the hand, not the camera's
+                entry["set"] = hand.set
+                entry["take"] = hand.take
+                entry["scan"] = scan.lastPathComponent
+                self.entries.append(entry)
+            }
+            guard self.imageW == 0, let data = try? Data(contentsOf: scan.appendingPathComponent("manifest.json")),
+                  let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            let image = manifest["image"] as? [String: Any], depth = manifest["depth"] as? [String: Any]
+            self.imageW = image?["w"] as? Int ?? 0
+            self.imageH = image?["h"] as? Int ?? 0
+            self.depthW = depth?["w"] as? Int ?? 0
+            self.depthH = depth?["h"] as? Int ?? 0
+        }
     }
 
     /// Writes manifest.json with the frames saved so far. Can be called again as more frames come.
