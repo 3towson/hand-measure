@@ -124,7 +124,17 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
-- Version 15 (2026-12-26, branch `mos/v15-back-of-hand`; differences in mm). **Its app part was not tried on the iPhone when written.**
+- Version 16 (2026-12-26, branch `mos/v16-wrist-line`; differences in mm): `CREASE_SHARE`, how dark a line across the wrist must be against the
+  darkest one, 0.65 -> 0.8. A palm line 12 nearer the fingers, 0.55-0.69 as dark, had won two rounds of three (length 12.7 short, and `combineRounds`
+  then left out the right round). In 150 rounds of 53 scans of two hands: 4 wrong rounds -> 0, the other 145 with a crease unmoved; six scans dimmed to
+  25-45% as before. The first crease was the darkest line in all of them: a hand where a line up the arm is darker is not in the set.
+  - Version 15 on the phone (2026-12-26, one hand, dark mat, 3 finger recordings): 27 of 28 takes passed at once; thumb circumference +0.3, +1.6, +2.1 off
+    the tape, middle segments 1.4-2.0 (mean size), bases 2.1-2.7; knuckles and joints from the back agree within 1.5 between the three (one 2.5).
+  - `SteadyLight` held 10 ms in every scan but only in some finger poses (else the camera's own 16.7), probably for want of light in the evening; frames
+    carry the ISO from version 16 on. Still no recording with lamp bands.
+  - Second hand: finger circumference from the width alone is 3-9 above its tape on every finger (`CIRC_K` is one hand's). It has no side
+    recording yet.
+- Version 15 (2026-12-26, branch `mos/v15-back-of-hand`; differences in mm).
   - Version 14 on the phone (2026-12-25, 6 scans, 5 finger recordings): the next round started by itself 12 of 12 times, a scan takes 16-20 s. All 12
     lifted scans of one hand: length 0.7 off on average, 1.6 at most; width 0.6 and 1.6. On the dark mat all 8 poses passed at the first try, twice.
   - A table of nearly the skin's own colour: 26 flat hands refused, nearly all as "moved", width 1-1.6 too large. The engine's distance between the two colours

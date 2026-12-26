@@ -5,7 +5,7 @@
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '15';
+const VERSION = '16';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -589,9 +589,15 @@ function fitFinger(frames, f) {
 }
 
 const CIRC_K = 0.99;
+// How dark a line across the wrist has to be, as a share of the darkest one, to be taken for the first crease. Of the lines that are, the one
+// nearest the fingers wins, so a palm line that passes makes the hand too short. It was 0.5 until 2026-12-19 (11.6 mm short) and 0.65 until
+// 2026-12-26, when a line 12 mm nearer the fingers, 0.55-0.69 as dark as the crease in every frame, won two rounds of three (12.7 mm short).
+// In 150 rounds of 53 scans of two hands the first crease was the darkest line, no palm line reached 0.7 and no line farther up the arm was over
+// 0.8 of it: with 0.8 the four wrong rounds come right and the other 145 with a crease do not move at all.
+const CREASE_SHARE = 0.8;
 // The first wrist crease from all frames together, for light too dim to show it in one: the frames' profiles, lined up by
 // their distance from the middle fingertip (the tracker's wrist point drifts by cm in dim light), are averaged, so the
-// noise goes down and the crease stays. The valley nearest the palm at least 0.65 as deep as the deepest, as in the vote,
+// noise goes down and the crease stays. The valley nearest the palm at least CREASE_SHARE as deep as the deepest, as in the vote,
 // and only if it is 5 times as deep as its own uncertainty (the frames' disagreement there); otherwise no answer.
 // On 14 real scans dimmed to 25-45% (2026-12-22) it found the crease in 37 of 39 cases, all within 1 mm of the bright
 // scan, and gave an answer to 3 of 1560 profiles made of those frames' noise alone.
@@ -609,7 +615,7 @@ function averagedCrease(profiles) {
   if (line.length < 60) return null;
   const bar = Math.max(0.004, 2.5 * 1.4826 * median(line.map(p => Math.abs(p.d))));
   const valleys = line.filter((p, i) => i >= 8 && i < line.length - 8 && p.d >= bar && line.slice(i - 6, i + 7).every(q => q.d <= p.d));
-  const deepest = Math.max(...valleys.map(p => p.d)), first = valleys.find(p => p.d >= 0.65 * deepest);
+  const deepest = Math.max(...valleys.map(p => p.d)), first = valleys.find(p => p.d >= CREASE_SHARE * deepest);
   return first && first.clear ? first.L : null;
 }
 function summarize(results, up) {
@@ -627,13 +633,11 @@ function summarize(results, up) {
     out[k] = {median: median(kept), p25: pct(kept, 25), p75: pct(kept, 75), n: kept.length};
   }
   // The wrist has several creases about 1 cm apart and frames can lock onto different ones, so the frames vote: each
-  // offers its clear valleys (at least 0.65 as deep as its deepest; fainter ones are often palm lines, which would make
-  // the hand too short), and the crease nearest the palm (shortest length) that 40% of the offering frames, and at
+  // offers its clear valleys (at least CREASE_SHARE as deep as its deepest; fainter ones are often palm lines, which would
+  // make the hand too short), and the crease nearest the palm (shortest length) that 40% of the offering frames, and at
   // least 3, share within 2 mm is the first crease. On the owner's 15 scans against tape: mean error 0.6 mm, at most
   // 1.2 mm, where one median per frame had been 5.8 mm long on a scan whose frames split between two creases.
-  // The bar was 0.5 until a scan (2026-12-19) where a palm line 10 mm into the heel of the palm, about half as deep as
-  // the crease, passed it in 6 of 13 frames and made the hand 11.6 mm short; 0.65 moves no other owner scan over 0.1 mm.
-  const offers = lwFrames.map(r => (r.m._crease_cands || []).filter(c => c.rel >= 0.65)).filter(o => o.length);
+  const offers = lwFrames.map(r => (r.m._crease_cands || []).filter(c => c.rel >= CREASE_SHARE)).filter(o => o.length);
   const need = Math.max(3, 0.4 * offers.length);
   let crease = null, averaged = null;
   for (const first of offers.flat().map(c => c.L).sort((a, b) => a - b)) {

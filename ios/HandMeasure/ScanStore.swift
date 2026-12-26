@@ -227,6 +227,7 @@ final class ScanWriter {
         let lm: [[Double]] = hand.map { [Double($0.x), Double($0.y)] }
         let pose: [Double] = [tr.columns.0, tr.columns.1, tr.columns.2, tr.columns.3].flatMap { [Double($0.x), Double($0.y), Double($0.z), Double($0.w)] }
         let t = frame.timestamp, exposure = frame.camera.exposureDuration * 1000
+        let iso = Double(ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera?.iso ?? 0)
         let w = CVPixelBufferGetWidth(image), h = CVPixelBufferGetHeight(image)
         let name = String(format: "%03d", count)
         count += 1
@@ -241,7 +242,7 @@ final class ScanWriter {
                 try? depthData.write(to: self.dir.appendingPathComponent("d\(name).bin"))
                 var entry: [String: Any] = ["jpg": "f\(name).jpg", "depth": "d\(name).bin", "K": K, "look": look, "pose": pose, "lm": lm, "t": t,
                                             "round": round,   // which placement of the hand (ScanModel.rounds)
-                                            "exposure": exposure]   // ms: whether the lamps can flicker in it (SteadyLight)
+                                            "exposure": exposure, "iso": iso]   // ms: whether the lamps can flicker in it (SteadyLight)
                 if let c = confData {
                     try? c.write(to: self.dir.appendingPathComponent("c\(name).bin"))
                     entry["conf"] = "c\(name).bin"
