@@ -10,7 +10,7 @@
 .views{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-top:10px}
 .views .btn{color:inherit;border-color:#3d6657;padding:10px 14px;min-height:44px}
 .views label{display:flex;gap:8px;align-items:center;min-height:44px}.views input{accent-color:var(--yel)}
-[data-app] .web{display:none}
+.views label[hidden],[data-app] .web{display:none}
 </style>
 <script type="importmap">{"imports": {"three": "./web/vendor/three/three.module.min.js", "three/addons/controls/OrbitControls.js": "./web/vendor/three/OrbitControls.js"}}</script>
 </head>
@@ -30,6 +30,7 @@
 <button class="btn ghost" type="button" data-view="thumb">ด้านนิ้วโป้ง</button>
 <button class="btn ghost" type="button" data-view="little">ด้านนิ้วก้อย</button>
 <label>งอนิ้ว <input type="range" id="bend" min="0" max="100" value="0"></label>
+<label id="photoRow" hidden><input type="checkbox" id="photoSkin" checked> ผิวจากภาพสแกน</label>
 </div>
 <p class="cap" id="viewNote" role="status">ลากเพื่อหมุน เลื่อนล้อเมาส์หรือใช้สองนิ้วเพื่อซูม · ตาราง 1 ช่อง = 10 มม.</p>
 </div>

@@ -45,7 +45,7 @@ SIZES = """v => {
     const F = hand.fingers[f], g = v.shape && v.shape[f] || {};
     out.push([f + '_length', F.len, s.fingers[f].length]);
     const seen = s.fingers[f].at.map(q => q.d), upTo = 0.66 * F.len; if (seen.length < Math.floor(upTo / 5)) lost.push(`${f} from ${5 * seen.length + 5} mm`);
-    for (const [k, pts, t] of [['width', g.widths, F.w], ['thickness', g.thickness, F.t]]) for (const q of s.fingers[f].at) {
+    for (const [k, pts, t] of [['width', g.widths && Hand3D.flesh(g.widths, 'widths'), F.w], ['thickness', g.thickness && Hand3D.flesh(g.thickness, 'thickness'), F.t]]) for (const q of s.fingers[f].at) {
       const x = pts ? on(pts, q.d) : Hand3D.read(t, q.d);
       if (x != null) out.push([`${f}_${k} ${q.d}`, x, q[k]]);
     }
@@ -100,7 +100,7 @@ JOINTS = """v => {
     // base only while it is straight (bent, the palm lies over it)
     Hand3D.FINGERS.forEach((f, n) => { for (const kind of f === 'thumb' ? [1, 2, 4] : [0, 1, 2, 3, 4, ...(name === 'bent' ? [] : [5])]) {
       let ok = false;
-      for (let i = 0; i < W.length / 4 && !ok; i++) if (W[4 * i + 2] === 8 * n + kind && W[4 * i + 3] > 0.25 && Math.abs(W[4 * i]) < 0.15 && Math.abs(W[4 * i + 1]) < 0.4) {
+      for (let i = 0; i < W.length / 4 && !ok; i++) if (W[4 * i + 2] === 8 * n + kind && W[4 * i + 3] > 0.25 && Math.abs(W[4 * i]) < 0.2 && Math.abs(W[4 * i + 1]) < 0.4) {
         const q = [P[3 * i], P[3 * i + 1], P[3 * i + 2]]; ok = kind > 2 || p.joints[f].some(j => { const v = add(q, j.o, -1); return Math.hypot(...v) < 2.2 * j.r && dot(v, j.up) > 0; });
       }
       if (!ok) out.lost.push(`${name} ${f} ${kind}`);

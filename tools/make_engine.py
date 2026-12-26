@@ -10,6 +10,7 @@ Run it after every change to a file in web/ or mat/. It puts together, without c
   mat/hm-mat-a4.json  the printed mat's layout, as the constant MAT
   web/mat.js          finds the mat in a frame: table plane and camera position
   web/card.js         finds a card pressed on the palm: plane and scale without LiDAR
+  web/handscan.js     palm, wrist and skin of the scanned hand, for the 3D hand
   web/side.js         finger thickness from a side recording
   web/engine_main.js  reads a scan saved by the app and posts the result to Swift
 The app loads this single file from its bundle (ResultView.swift), so the files are copied in, not linked.
@@ -47,7 +48,7 @@ css, out_html = read('web', 'style.css'), result_section(read('index.html'))
 js, main = read('web', 'measure.js'), read('web', 'engine_main.js')
 aruco = read('web', 'vendor', 'js-aruco2', 'cv.js').rstrip() + '\n' + read('web', 'vendor', 'js-aruco2', 'aruco.js').rstrip()
 mat = 'const MAT = ' + json.dumps(json.loads(read('mat', 'hm-mat-a4.json')), separators=(',', ':')) + ';\n' + read('web', 'mat.js')
-mat = mat.rstrip() + '\n\n' + read('web', 'card.js').rstrip() + '\n\n' + read('web', 'side.js')
+mat = mat.rstrip() + '\n\n' + read('web', 'card.js').rstrip() + '\n\n' + read('web', 'handscan.js').rstrip() + '\n\n' + read('web', 'side.js')
 page = f'''<!DOCTYPE html>
 <html lang="th">
 <head>
@@ -115,7 +116,7 @@ print('3D hand', len(hand))
 cam = read('webcam.html')
 # engine_main.js runs on webcam.html too, so every web/ file built into the engine has to be loaded there (2026-12-23:
 # side.js was not, and every measurement of that page stopped with "applySide is not defined")
-for name in ('measure', 'mat', 'card', 'side', 'engine_main'):
+for name in ('measure', 'mat', 'card', 'handscan', 'side', 'engine_main'):
     if f'src="web/{name}.js"' not in cam:
         raise SystemExit(f'webcam.html does not load web/{name}.js')
 old = result_section(cam)

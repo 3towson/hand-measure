@@ -564,7 +564,7 @@ function measureBackFrame(img, W, H, depth, K, fr) {
     const middle = q ? norm(flat(to3d(q, 2 * FH[f], K, pl), to3d(own.tip, FH[f], K, pl))) : null;
     out.joints[f] = {middle, knuckle: q ? middle + norm(flat(at[id[0]], at[id[1]])) : null};
   }
-  return {back: out, marks};
+  return {back: out, marks, seen: {...seen, lm: lm.map(p => [p[0], p[1]]), depthW: depth.w, depthH: depth.h}};
 }
 function judgeBack(frames) {
   const bad = why => ({ok: false, why, got: {}, fine: []}), good = frames.filter(fr => fr.back), failed = frames.find(fr => fr.error);
@@ -699,6 +699,7 @@ function addSideShape(shape, side) {
 // ------------------------------------------------------------------ a side recording saved by the app
 // Measures the frames not measured yet, so the app can call it again after every pose. Posts the result to Swift
 // ('side'). window.sideLive: the page runs out of sight, only for the message.
+const backSkin = {};                                               // the last photo of the back: {of: jpg name, skin}
 const sideSeen = new Map();                                        // jpg name → its measured frame, by: the span it was measured with
 async function sideFromFrames(man, file) {
   const W = man.image.w, H = man.image.h, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
@@ -738,6 +739,12 @@ async function sideFromFrames(man, file) {
     }
   }
   const side = summarizeSide(frames);
+  // the skin of the back of the hand, for the 3D hand; made once per photo, as the app comes back after every pose
+  if (side.back) {
+    const p = side.poses.find(q => q.pose === 'back' && (q.kept || q).ok), seen = man.frames.filter(fr => p && fr.pose === 'back' && fr.set === p.set && (fr.take || 0) === (p.kept || p).take).map(fr => ({...(sideSeen.get(fr.jpg) || {}).seen, jpg: fr.jpg})).filter(r => r.mask);
+    if (seen.length && backSkin.of !== seen[0].jpg) Object.assign(backSkin, {of: seen[0].jpg, skin: await HandScan.back(seen, async r => { await grab(r); return g.getImageData(0, 0, W, H); })});
+    if (seen.length && backSkin.skin) side.back = {...side.back, skin: backSkin.skin};
+  }
   if (!window.sideLive) {
     const sum = {_down: false};
     for (const [k] of METRICS) sum[k] = null;
