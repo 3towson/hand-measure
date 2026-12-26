@@ -17,7 +17,10 @@ const SIDE_VIEWS = {
   little: {width: ['flat'], thickness: ['left_little', 'fan', 'little']}, thumb: {width: ['print', 'thumb'], thickness: ['flat']},
 };
 const SIDE_LEFT = {left_index: 'index', left_middle: 'middle', left_ring: 'ring', left_little: 'little'};
-const SIDE_LEFTWARDS = 40;    // degrees from the top of the screen: from here on a finger points to the left. On the first recording the one asked for 57-71, the others up to 17 (a ring finger beside it can hang to 25)
+// Degrees from the top of the screen from which on a finger points to the left, and how far behind it one is that only hangs down beside it. In three
+// rounds the finger asked for pointed 57-71, once a ring finger 33: measured all the same (within 0.7 mm of the next take at 61). The others up to 19, a ring
+// finger to 25. A thumb is only refused from SIDE_THUMB_LEFT on: right ones lean up to 15, the wrong ones 71-87.
+const SIDE_LEFTWARDS = 30, SIDE_HANGS = 25, SIDE_THUMB_LEFT = 40;
 // Sizes are taken at fixed distances from the fingertip (mm), so that width and thickness belong to the same spot.
 const SIDE_AT = Array.from({length: 31}, (_, i) => 5 + 2.5 * i);
 const SIDE_JUMP = 1.5;        // mm between two neighbouring spots; a finger itself changes by up to 1.2 (the thumb's pad)
@@ -285,9 +288,9 @@ function sideFan(tips, W, H, depth, K, pl, span) {
   return {...(bent[0] && bent[0].turn > 60 ? {little: bent[0]} : {}), ...(bent[1] && bent[0].turn - bent[1].turn > 25 && bent[1].turn > SIDE_BENT + 4 ? {ring: bent[1]} : {})};
 }
 // The fingers that point to the left of the screen. The thumb, highest of all, may point there too: it is left out when a lower finger does.
-function sideLeftwards(tips, W, H, depth, K, pl, span) {
-  const left = tips.filter(t => t.turn > SIDE_LEFTWARDS && t.turn < 150), low = left.filter(t => sideHigh(t.at, W, H, depth, K, pl) < 1.15 * (span || SIDE_SPAN));
-  return low.length ? low : left;
+function sideLeftwards(tips, from, W, H, depth, K, pl, span) {
+  const left = tips.filter(t => t.turn > from && t.turn < 150), low = left.filter(t => sideHigh(t.at, W, H, depth, K, pl) < 1.15 * (span || SIDE_SPAN)), all = low.length ? low : left;
+  return all.filter(t => t.turn > Math.max(...all.map(q => q.turn)) - SIDE_HANGS);
 }
 function fitLine(x, y) {                                         // y = a + b x, least squares
   const n = x.length, mx = x.reduce((a, b) => a + b, 0) / n, my = y.reduce((a, b) => a + b, 0) / n;
@@ -385,7 +388,7 @@ function measureSideFrame(img, W, H, depth, K, fr, span) {
 }
 function sideMeasure(look, W, H, depth, K, pl, fr, span) {
   const flat = fr.pose === 'flat', lm = fr.lmc || [], out = {};
-  const {edge} = look, skin = sideSkin(look, W, H, fr.box), tips = skin ? sideTips(skin) : [], one = SIDE_LEFT[fr.pose], left = one || fr.pose === 'print' ? sideLeftwards(tips, W, H, depth, K, pl, span) : [];
+  const {edge} = look, skin = sideSkin(look, W, H, fr.box), tips = skin ? sideTips(skin) : [], one = SIDE_LEFT[fr.pose], left = one || fr.pose === 'print' ? sideLeftwards(tips, one ? SIDE_LEFTWARDS : SIDE_THUMB_LEFT, W, H, depth, K, pl, span) : [];
   if (one && left.length === 1) {
     const [start] = left, o = sideOutline(edge, start.tip, start.u, start.half), high = (SIDE_FAN[one] || SIDE_HEIGHT[one]) * (span || SIDE_SPAN);
     if (o) out[one] = sideAlong(edge, K, o.tip, o.u, start.half, q => to3d(q, high, K, pl)[2], SIDE_LEFT_REACH, SIDE_LEFT_JUMP);

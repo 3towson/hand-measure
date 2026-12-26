@@ -220,12 +220,14 @@ def fan_frame(hand, rng, k, files, dist, roll, name='fan', ring=38):
 
 def left_frame(hand, f, rng, k, files, dist, roll, fault=None):
     """Hand on its edge, finger f bent at its knuckle to the left of the screen, the others up. fault: 'two' (a neighbour points left too),
-    'up' (none does), 'thumb' (so does the thumb, on top)."""
+    'up' (none does), 'thumb' (so does the thumb, on top), 'half' (it is bent half way only), 'hangs' (the finger below it hangs down a little)."""
     sc, big = Scene(dist, rng.uniform(-3, 3), rng), hand['index'] / 19
     ways = {'index': (0, 0, 58, 82), 'middle': (5, 2, 46, 90), 'ring': (12, 5, 35, 84), 'little': (15, 12, 18, 66)}                      # turned, set back, height, length
     for g, (turn, back, up, length) in ways.items():
         if g == f and fault != 'up' or fault == 'two' and g == ('middle' if f == 'index' else 'index'):
-            turn = 66 if g == f else 48
+            turn = 34 if fault == 'half' else 66 if g == f else 48
+        elif fault == 'hangs' and g == 'little':
+            turn = 34
         a = np.radians(turn + rng.uniform(-3, 3)); out = np.array([-np.cos(a), np.sin(a), 0])
         tip = np.array([(20 + back) * big, -15 * big, dist - up * big + rng.uniform(-4, 4)]) + out * length * big
         sc.tube(tip, -out, length * big, lambda s, g=g: thickness(g, s, hand), lambda s, g=g: width(g, s, hand), roll)
@@ -307,6 +309,7 @@ def simulated():
         raised = pool.submit(recording, HANDS['middle'], 96, 0, {'print': 'raised'}, 300, ['flat', 'print'])
         left = {(name, roll): pool.submit(recording, hand, 60 + 10 * n + roll, roll, None, 300, POSES_18, desk) for n, (name, hand) in enumerate(HANDS.items()) for roll, desk in ((0, None), (15, LIGHT_DESK)) if roll == 0 or name == 'middle'}
         left_bad = pool.submit(recording, HANDS['middle'], 98, 0, {'left_index': 'two', 'left_middle': 'up', 'left_ring': 75, 'left_little': 'shaky'}, 300, POSES_18)
+        left_half = pool.submit(recording, HANDS['middle'], 100, 0, {'left_ring': 'half', 'left_middle': 'hangs'}, 300, ['flat', 'left_ring', 'left_middle'])
         left_thumb = pool.submit(recording, HANDS['middle'], 99, 0, {'left_middle': 'thumb', 'left_little': 'thumb'}, 300, ['flat', 'left_middle', 'left_little'])
         same = pool.submit(recording, HANDS['middle'], 97, 0, None, 300, ['flat'], SKIN_DESK)
         for (name, roll), job in made.items():
@@ -366,6 +369,9 @@ def simulated():
         pg = e.page(left_thumb.result()[0]); side = side_of(e.run(pg)); pg.close()
         most = furthest(side, HANDS['middle'])
         check('the thumb points left as well, on top: the finger below it is measured', all(p['ok'] for p in side['poses']) and max(most[f, 'thickness'] for f in ('middle', 'little')) < 0.6, [p['why'] for p in side['poses']])
+        pg = e.page(left_half.result()[0]); side = side_of(e.run(pg)); pg.close()
+        most = furthest(side, HANDS['middle'])
+        check('a ring finger bent half way, and a neighbour hanging down beside the pointing finger: measured', all(p['ok'] for p in side['poses']) and max(most[f, 'thickness'] for f in ('ring', 'middle')) < 0.6, [[p['why'] for p in side['poses']], most['ring', 'thickness'], most['middle', 'thickness']])
         files, _ = lying.result()
         pg = e.page(files); side = side_of(e.run(pg)); pg.close()
         check('the thumb laid on its side: refused at the first take', not pose(side, 'print')['ok'] and 'หันข้าง' in pose(side, 'print')['why'], pose(side, 'print')['why'])

@@ -124,9 +124,15 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
+- Version 19 (2026-12-26, branch `mos/v19-pose-pictures`): the pictures of the five finger poses are the owner's own drawings (`Poses/pose-left-*.png`, `pose-print.png`;
+  `make_pose_art.py` no longer makes them), and a finger counts as pointing left from 30 degrees on (was 40, `SIDE_LEFTWARDS`), one hanging 25 or more behind it does not.
+  Sizes as in 18 on all 23 recordings.
 - Version 18 (2026-12-26, branch `mos/v18-one-side-pose`; differences in mm): the same pose for the four fingers (the owner: three different poses confuse
-  people). **One recording of one hand so far**, made with version 17's steps and renamed; repeatability and other people are not tried.
-  - Against the tape, new pose / old poses (7 recordings): middle segments 0.6 / 0.2 mean size (index +1.3, the largest), bases 1.3 / 1.6 (with the usual finger widths;
+  people). **One hand so far**: a trial round made with version 17's steps and renamed, and two rounds in the app itself; other people are not tried.
+  - The two rounds in the app: thickness within 0.4-1.0 of each other at the worst spot of each finger; against the tape, middle segments 0.4 mean size (+1.1 to +0.1),
+    bases 1.0 (index +1.6, ring -0.9). 5 takes of 15 refused: a ring finger bent only 33 degrees, and four times the thumb (twice hardly out of the fist, once
+    another finger, once pointing left).
+  - The trial round against the tape, new pose / old poses (7 recordings): middle segments 0.6 / 0.2 mean size (index +1.3, the largest), bases 1.3 / 1.6 (with the usual finger widths;
     that round's flat hand came out narrow at two bases). The neighbours hide the base of index (seen to 45 from the tip), middle (50) and ring (55): worked out there.
   - `SIDE_BASE`: the middle finger's thickness/width rises to 1.10 at its base only after the part seen. From the old pose of both hands, not from the tape; without it
     the base was 3 too thin. The index finger's differs between the two hands (1.13, 1.01), so it has none and may come out 1-2 too thin.
