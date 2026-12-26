@@ -286,7 +286,7 @@ struct FrontDepthView: View {
             } header: {
                 Text("ทดลอง: ความหนานิ้วด้วยกล้องหน้า")
             } footer: {
-                Text("ยังไม่แสดงผลในแอป เก็บไว้ใน Files → วัดมือ → FrontScans เพื่อส่งไปวิเคราะห์ในคอม")
+                Text("ยังไม่แสดงผลในแอป เก็บไว้ใน Files → Hand Match → FrontScans เพื่อส่งไปวิเคราะห์ในคอม")
             }
             .font(.subheadline)
             Section {
