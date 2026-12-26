@@ -81,11 +81,12 @@ const Hand3D = (() => {
       if (!len) return null;
       const seg = th ? [THUMB_META * L, 0.48 * len, 0.52 * len] : s.seg;      // the thumb's first one is the metacarpal
       // The bones bend at the joints seen from the back, else where the creases on the palm side put them; the creases stay where they were
-      // seen. The knuckle itself lies deeper in the hand than the point where the palm side ends the finger length (3-10 on the one hand
-      // seen from both sides), so with a photo of the back the bones are longer than the finger length: `beyond`.
-      const j = !th && back.joints && back.joints[f] || {}, endAt = near(j.end, seg[2], 10), midAt = near(j.middle, seg[1] + seg[2], 10), beyond = near(j.knuckle - len, 5, 9);
+      // seen. On the one hand seen from both sides the back puts the end and middle joints 5-9 further from the tip than the creases do, and the
+      // knuckle 3-10 deeper in the hand than the palm side ends the finger length. So with a photo of the back the bones are longer than the
+      // finger length: `beyond`.
+      const j = !th && back.joints && back.joints[f] || {}, endAt = near(j.end - seg[2], 4, 11), midAt = near(j.middle - seg[1] - seg[2], 4, 11), beyond = near(j.knuckle - len, 6, 12);
       let bones = seg;
-      if (!th && midAt != null) { const e = endAt != null && midAt - endAt > 0.7 * seg[1] ? endAt : midAt - seg[1]; if (e > 0.6 * seg[2]) bones = [len - midAt, midAt - e, e]; }
+      if (!th && midAt != null) { const mid = j.middle, e = endAt != null && mid - j.end > 0.7 * seg[1] ? j.end : mid - seg[1]; if (e > 0.6 * seg[2]) bones = [len - mid, mid - e, e]; }
       const crease = th ? [seg[2] + 0.1 * len, len] : [seg[2] + CREASE_BEHIND[0], seg[1] + seg[2] + CREASE_BEHIND[1], BASE_CREASE * len];      // from the tip
       const base = th ? 0.75 * len : len - seg[0] / 2;       // where <finger>_width and _thickness were taken, from the tip
       const extra = (pts, k) => { const v = num(f + k), last = pts.length ? pts[pts.length - 1][0] : 0; return v && base > last + 3 ? [...pts, [base, v]] : pts; };

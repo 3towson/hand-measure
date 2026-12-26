@@ -30,9 +30,10 @@ MADE_UP = """() => {
 }"""
 
 # what a photo of the back of that hand would add: nobody's numbers either, the ring finger's knuckle close to the middle one
+# and its joints further from the palm side's than on any hand so far
 BACK = """{from: 'scan', frames: 6,
   knuckles: {index: {side: 24, behind: 3, high: 30}, middle: {side: 0, behind: 0, high: 32}, ring: {side: -17, behind: 8, high: 31}, little: {side: -34, behind: 21, high: 27}},
-  joints: {index: {knuckle: 79, middle: 43, end: 21}, middle: {knuckle: 96, middle: 50, end: 25}, ring: {knuckle: 77, middle: 43, end: 22}, little: {knuckle: 64, middle: 33, end: 17}}}"""
+  joints: {index: {knuckle: 79, middle: 43, end: 21}, middle: {knuckle: 96, middle: 50, end: 25}, ring: {knuckle: 84, middle: 50, end: 29}, little: {knuckle: 64, middle: 33, end: 17}}}"""
 
 # every size: [name, value in, size on the hand]; widths and thicknesses at each spot the values have, the thumb's length too
 SIZES = """v => {
