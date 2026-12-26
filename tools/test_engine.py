@@ -73,6 +73,15 @@ def print_mat(rows, scan):
         print(f'     mat centre in the app\'s world: moves up to {max(math.dist(w, c) for w in world):.2f} mm from its median')
 
 
+def open_engine():
+    """engine.html with its script's names reachable from outside (make_engine.py wraps them in a block)."""
+    html = open(os.path.join(ROOT, 'ios', 'HandMeasure', 'Engine', 'engine.html'), encoding='utf-8').read()
+    a, z = '<script>\n{\n// Measuring code', '\n}\n</script>\n</body>'
+    if html.count(a) != 1 or html.count(z) != 1:
+        raise SystemExit('engine.html is wrapped differently now: update open_engine')
+    return html.replace(a, a.replace('{\n', '')).replace(z, z.replace('}\n', ''))
+
+
 SEEDED = '''(() => { let a = 20261220; Math.random = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
   t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; })();'''
 

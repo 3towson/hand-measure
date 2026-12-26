@@ -28,11 +28,13 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     static let straightFrames = 12                 // frames from straight above that make one round
     /// A scan is 3 placements: after each round the hand is lifted and put down again, and the engine averages the
     /// rounds. Frames of one placement agree within about 0.5 mm, but placing the hand again changed hand length by up
-    /// to about 2 mm (2026-12-17), so it is the placements that have to be averaged.
+    /// to about 2 mm (2026-12-17), so it is the placements that have to be averaged. It need not come back to the same
+    /// place: once it lies still the app makes a new outline and starts the round by itself.
     static let rounds = 3
     @Published var round = 1                       // the placement being scanned
     @Published var roundSaved = 0                  // frames saved in this round
     @Published var betweenRounds = false           // a round is done: waiting for the hand to be put down again
+    @Published private(set) var lifted = false     // between rounds: the hand has been off the table since the round ended
     @Published var scanning = false
     @Published var handReady = false
     @Published var finishedURL: URL? = nil
@@ -48,12 +50,24 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     /// owner's scans the crease was found in 4 of 23 frames at 138 and in most frames from 154 up.
     static let minBrightness = 150.0
     private var brightness: Double? = nil
+    /// The table has nearly the hand's own colour: hand width comes out 1-1.6 mm too large and the fingers cannot be measured from the
+    /// side (2026-12-25). A warning only: hand length holds up.
+    @Published private(set) var tableLikeSkin = false
+    private var gaps: [Double] = []                // the last looks at how far the two colours are apart
+    private let light = SteadyLight()
     private let tick = UIImpactFeedbackGenerator(style: .light)   // a light tap for every saved frame
     private var busy = false
     private var lastTime: TimeInterval = 0
     private let visionQueue = DispatchQueue(label: "scan.vision", qos: .userInitiated)
     private var writer: ScanWriter?
     private var lastSaveTime: TimeInterval = 0
+    private var rest: [simd_float3] = []           // where the palm lay when the round ended (liftSpots, world)
+    private var restInView = true
+    private var liftLooks = 0
+    private var roundEnd: TimeInterval = 0
+    private var lifts: [[String: Any]] = []        // how each lift was seen and the next round started, written to manifest.json
+    private var settling: [(t: TimeInterval, at: simd_float3)] = []    // after a lift: where the palm has lain in the last looks
+    private var nextAsked = false                  // the next round was started with the button, not by the hand lying still
 
     static let jointOrder: [VNHumanHandPoseObservation.JointName] = [
         .wrist, .thumbCMC, .thumbMP, .thumbIP, .thumbTip,
@@ -80,6 +94,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     func pause() {
+        light.stop()
         setTorch(false)
         session.pause()
     }
@@ -121,19 +136,33 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         round = 1
         roundSaved = 0
         betweenRounds = false
+        lifts = []
         skipped = [:]
         tick.prepare()
         scanning = true
         message = "รอบ 1/\(ScanModel.rounds): ถือมือถือนิ่ง ๆ ตรงเหนือมือ ให้มืออยู่ในกรอบ"
     }
 
-    /// The hand has been put down again: scan the next round.
-    func nextRound() {
-        guard scanning, betweenRounds, round < ScanModel.rounds else { return }
+    /// The button for the next round, for when the app does not start it by itself: a new outline first, then the round.
+    func startNextRound() {
+        guard scanning, betweenRounds, lifted, canCapture, !makingTemplate else { return }
+        nextAsked = true
+        makingTemplate = true
+    }
+
+    /// The hand has been lifted and put down again, wherever it is now, and has its new outline: scan the next round.
+    private func nextRound(at t: TimeInterval) {
+        guard scanning, betweenRounds, lifted, round < ScanModel.rounds else { return }
+        if var last = lifts.popLast() {
+            last["again"] = t - roundEnd
+            last["button"] = nextAsked
+            lifts.append(last)
+        }
         round += 1
         roundSaved = 0
         betweenRounds = false
-        message = "รอบ \(round)/\(ScanModel.rounds): ถือมือถือนิ่ง ๆ ตรงเหนือมือ ให้มืออยู่ในกรอบ"
+        tick.impactOccurred(intensity: 1)
+        message = "รอบ \(round)/\(ScanModel.rounds): ถือมือถือนิ่ง ๆ ตรงเหนือมือ"
     }
 
     func cancel() {
@@ -147,9 +176,12 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         scanning = false
         betweenRounds = false
         message = "กำลังบันทึก…"
-        w.finish(palmUp: palmUp, skipped: skipped) { [weak self] url in
+        w.finish(palmUp: palmUp, skipped: skipped, extra: ["lifts": lifts]) { [weak self] url in
             guard let self = self else { return }
-            if let url = url { self.finishedURL = url } else { self.message = "ยังไม่มีเฟรมที่ใช้ได้ ลองสแกนใหม่" }
+            if let url = url {
+                People.setName(UserDefaults.standard.string(forKey: "person") ?? "", of: url)   // typed in on the home screen
+                self.finishedURL = url
+            } else { self.message = "ยังไม่มีเฟรมที่ใช้ได้ ลองสแกนใหม่" }
             self.writer = nil
         }
     }
@@ -161,6 +193,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         guard !busy, t - lastTime >= 0.12, viewportSize.width > 0 else { return }
         busy = true
         lastTime = t
+        light.look(at: t, saving: scanning && !betweenRounds)
         let image = frame.capturedImage
         let W = CGFloat(CVPixelBufferGetWidth(image)), H = CGFloat(CVPixelBufferGetHeight(image))
         let display = frame.displayTransform(for: .portrait, viewportSize: viewportSize)
@@ -168,10 +201,12 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         visionQueue.async { [weak self] in
             let hand = ScanModel.detectHand(image, W, H)
             let edge: [CGPoint]? = wantEdge ? hand.flatMap({ ScanModel.handEdge(image, W, H, $0) }) : nil
-            let light = hand.flatMap { ScanModel.palmBrightness(image, $0) }
+            let shine = hand.flatMap { ScanModel.palmBrightness(image, $0) }
+            let gap = hand.flatMap { ScanModel.tableGap(image, $0) }
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                self.brightness = light
+                self.brightness = shine
+                self.note(gap)
                 self.handle(frame: frame, hand: hand, edge: edge, triedEdge: wantEdge && hand != nil, W: W, H: H, display: display)
                 self.busy = false
             }
@@ -336,6 +371,62 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         return n > 0 ? Double(sum) / Double(n) : nil
     }
 
+    /// How far (Lab) the table beyond the four fingertips is from the colour of the fingers. On the scans so far 11-16 on the table that
+    /// did not work and 22 or more on the others (the engine page looks more closely: colourGap in web/measure.js).
+    private static let nearSkin = 19.0
+    static func tableGap(_ buffer: CVPixelBuffer, _ hand: [CGPoint]) -> Double? {
+        guard hand.count == 21, CVPixelBufferGetPlaneCount(buffer) >= 2 else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let yBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0), let cBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 1) else { return nil }
+        let w = CVPixelBufferGetWidthOfPlane(buffer, 0), h = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        let yRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0), cRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+        let luma = yBase.assumingMemoryBound(to: UInt8.self), chroma = cBase.assumingMemoryBound(to: UInt8.self)
+        /// The colour of a patch about 13 pixels wide, as Lab.
+        func lab(_ p: CGPoint) -> [Double]? {
+            let px = Int(p.x), py = Int(p.y)
+            guard px > 8, py > 8, px < w - 9, py < h - 9 else { return nil }
+            var y = 0.0, cb = 0.0, cr = 0.0, n = 0.0
+            for j in stride(from: py - 6, through: py + 6, by: 2) {
+                for i in stride(from: px - 6, through: px + 6, by: 2) {
+                    let c = (j / 2) * cRow + (i / 2) * 2
+                    y += Double(luma[j * yRow + i])
+                    cb += Double(chroma[c]) - 128
+                    cr += Double(chroma[c + 1]) - 128
+                    n += 1
+                }
+            }
+            y /= n; cb /= n; cr /= n
+            func linear(_ v: Double) -> Double {
+                let x = min(1, max(0, v / 255))
+                return x > 0.04045 ? pow((x + 0.055) / 1.055, 2.4) : x / 12.92
+            }
+            let r = linear(y + 1.402 * cr), g = linear(y - 0.3441 * cb - 0.7141 * cr), b = linear(y + 1.772 * cb)
+            func f(_ t: Double) -> Double { t > 0.008856 ? cbrt(t) : 7.787 * t + 16.0 / 116 }
+            let fx = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505), fy = f(0.2126 * r + 0.7152 * g + 0.0722 * b)
+            let fz = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089)
+            return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)]
+        }
+        func middle(_ v: [[Double]]) -> [Double]? {
+            guard v.count >= 3 else { return nil }
+            return (0..<3).map { k in v.map { $0[k] }.sorted()[v.count / 2] }
+        }
+        let fingers = [6, 10, 14, 18].compactMap { i in lab(CGPoint(x: (hand[i].x + hand[i + 1].x) / 2, y: (hand[i].y + hand[i + 1].y) / 2)) }
+        let table = [8, 12, 16, 20].compactMap { i in
+            lab(CGPoint(x: hand[i].x + (hand[i].x - hand[i - 1].x) * 1.6, y: hand[i].y + (hand[i].y - hand[i - 1].y) * 1.6))
+        }
+        guard let a = middle(fingers), let b = middle(table) else { return nil }
+        return sqrt((0..<3).reduce(0.0) { $0 + (a[$1] - b[$1]) * (a[$1] - b[$1]) })
+    }
+
+    /// The middle of the last nine looks decides, so that one odd frame does not.
+    private func note(_ gap: Double?) {
+        guard let gap = gap else { return }
+        gaps = Array((gaps + [gap]).suffix(9))
+        let near = gaps.count >= 5 && gaps.sorted()[gaps.count / 2] < ScanModel.nearSkin
+        if near != tableLikeSkin { tableLikeSkin = near }
+    }
+
     /// Calls body with a sampler of a one-channel mask (8-bit or 32-bit float) at normalised image coordinates and
     /// the value that means "fully in" (255 or 1). nil for other pixel formats.
     static func withMask<T>(_ buf: CVPixelBuffer, _ body: ((CGFloat, CGFloat) -> Float, Float) -> T) -> T? {
@@ -353,14 +444,113 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         }, is8 ? 255 : 1)
     }
 
+    // MARK: lifting the hand between rounds (backlog E1-09)
+
+    /// Rounds 2 and 3 used to start 0.5-2.5 s after the one before (77 pauses in old scans), the hand still in place: three
+    /// rounds of one placement, whose mean is no better than one. So the next round waits until the hand has been off
+    /// the table. When a round ends, five places on the palm are kept in the world; the hand is up when at three of them
+    /// the surface LiDAR sees has dropped towards the table (liftDrop) or come up (liftRise), three looks in a row.
+    /// On 39 old scans no place of a resting hand moved that far in 2,178 looks, and in 38 the palm lay high enough above
+    /// the table for this to show (the other had sunk into cloth, which the engine refuses).
+    private static let liftSpots = [[0, 5, 9, 13, 17], [0], [0, 5, 5], [0, 9, 9], [0, 17, 17]]     // means of these hand points
+    private static let liftDrop: Float = 0.010, liftRise: Float = 0.030                            // metres
+
+    /// The surface LiDAR sees at an image point, in the world: the median of the 5 x 5 depth values around it.
+    private static func surface(_ frame: ARFrame, _ x: Float, _ y: Float, W: CGFloat, H: CGFloat) -> simd_float3? {
+        guard let depth = frame.sceneDepth?.depthMap, x.isFinite, y.isFinite, x >= 0, y >= 0, x < Float(W), y < Float(H) else { return nil }
+        CVPixelBufferLockBaseAddress(depth, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(depth, .readOnly) }
+        let dw = CVPixelBufferGetWidth(depth), dh = CVPixelBufferGetHeight(depth), bpr = CVPixelBufferGetBytesPerRow(depth)
+        guard let base = CVPixelBufferGetBaseAddress(depth) else { return nil }
+        let j = Int(x / Float(W) * Float(dw)), i = Int(y / Float(H) * Float(dh))
+        guard i >= 2, j >= 2, i < dh - 2, j < dw - 2 else { return nil }
+        var v: [Float] = []
+        for r in (i - 2)...(i + 2) {
+            let row = base.advanced(by: r * bpr).assumingMemoryBound(to: Float32.self)
+            for c in (j - 2)...(j + 2) where row[c] > 0.1 && row[c] < 1.5 { v.append(row[c]) }
+        }
+        guard v.count > 12 else { return nil }
+        let z = v.sorted()[v.count / 2], k = frame.camera.intrinsics
+        // ARKit camera space: x right, y up, looking along -z
+        let right = (x - k.columns.2.x) / k.columns.0.x * z, down = (y - k.columns.2.y) / k.columns.1.y * z
+        let w = frame.camera.transform * simd_float4(right, -down, -z, 1)
+        return simd_float3(w.x, w.y, w.z)
+    }
+
+    /// Keeps where the palm lies now.
+    private func rememberRest(_ frame: ARFrame, _ hand: [CGPoint], W: CGFloat, H: CGFloat) {
+        rest = ScanModel.liftSpots.compactMap { ids in
+            let n = CGFloat(ids.count)
+            let x = ids.reduce(CGFloat(0)) { $0 + hand[$1].x } / n, y = ids.reduce(CGFloat(0)) { $0 + hand[$1].y } / n
+            return ScanModel.surface(frame, Float(x), Float(y), W: W, H: H)
+        }
+    }
+
+    /// One look between two rounds: is the hand still where it lay?
+    private func watchLift(_ frame: ARFrame, _ hand: [CGPoint]?, W: CGFloat, H: CGFloat) {
+        guard betweenRounds, !lifted, case .normal = frame.camera.trackingState else { return }
+        guard rest.count >= 3 else {                               // LiDAR did not see the palm when the round ended
+            if let hand = hand { rememberRest(frame, hand, W: W, H: H) }
+            return
+        }
+        let k = frame.camera.intrinsics, toCamera = frame.camera.transform.inverse
+        var change: [Float] = []
+        for p in rest {
+            let c = toCamera * simd_float4(p.x, p.y, p.z, 1)
+            let z = -c.z                                           // how far in front of the camera
+            guard z > 0.05 else { continue }
+            let x = k.columns.2.x + k.columns.0.x * c.x / z
+            let y = k.columns.2.y - k.columns.1.y * c.y / z
+            if let now = ScanModel.surface(frame, x, y, W: W, H: H) { change.append(now.y - p.y) }
+        }
+        restInView = change.count >= 3
+        let moved = change.filter { $0 <= -ScanModel.liftDrop || $0 >= ScanModel.liftRise }
+        liftLooks = moved.count >= 3 ? liftLooks + 1 : 0
+        guard liftLooks >= 3 else { return }
+        lifted = true
+        // The old outline goes. Until version 13 the hand had to come back into it, which was hard to do (the owner, 2026-12-25) and
+        // of no use: a round is measured by itself, and it is the different placements that make the mean better.
+        clearTemplate()
+        settling = []
+        nextAsked = false
+        lifts.append(["after": round, "seconds": frame.timestamp - roundEnd, "mm": change.map { Double($0 * 1000) }])
+        tick.impactOccurred(intensity: 1)
+    }
+
+    private func betweenMessage(_ problem: String?) -> String {
+        if !lifted {
+            return restInView ? "รอบ \(round) เสร็จ ยกมือขึ้นให้พ้นโต๊ะ แล้วค่อยวางลงใหม่"
+                              : "ถือมือถือกลับมาเหนือที่วางมือเดิม แล้วยกมือขึ้นให้พ้นโต๊ะ"
+        }
+        if let problem = problem { return "วางมือลงตรงไหนก็ได้ ไม่ต้องตรงที่เดิม\n" + problem }
+        return "วางมือให้นิ่ง เดี๋ยวแอปเริ่มรอบ \(round + 1) ให้เอง"
+    }
+
+    /// After a lift: has the hand come to rest on the table? The palm's middle, in the world, stays within settleMove for
+    /// settleTime. (A resting palm moved 1.3 mm in a second at the median and under 2.5 in 95% of 882 looks at old scans.)
+    private static let settleMove: Float = 0.005, settleTime = 0.8
+    private func settled(_ frame: ARFrame, _ hand: [CGPoint], W: CGFloat, H: CGFloat) -> Bool {
+        let ids = ScanModel.liftSpots[0], n = CGFloat(ids.count)
+        let x = ids.reduce(CGFloat(0)) { $0 + hand[$1].x } / n, y = ids.reduce(CGFloat(0)) { $0 + hand[$1].y } / n
+        guard case .normal = frame.camera.trackingState, let p = ScanModel.surface(frame, Float(x), Float(y), W: W, H: H) else { settling = []; return false }
+        if let first = settling.first, simd_distance(first.at, p) > ScanModel.settleMove { settling = [] }
+        settling.append((t: frame.timestamp, at: p))
+        return settling.count >= 4 && frame.timestamp - settling[0].t >= ScanModel.settleTime
+    }
+
     private func handle(frame: ARFrame, hand: [CGPoint]?, edge: [CGPoint]?, triedEdge: Bool, W: CGFloat, H: CGFloat, display: CGAffineTransform) {
+        watchLift(frame, hand, W: W, H: H)
         guard let hand = hand else {
             points = []
             handReady = false
             handFits = false
             canCapture = false
             skip("no hand")
-            if betweenRounds { message = "วางมือลงใหม่ให้ตรงกรอบ แล้วกด สแกนรอบ \(round + 1)" }
+            settling = []
+            if betweenRounds {
+                makingTemplate = false
+                message = betweenMessage("ให้เห็นทั้งมือและข้อมือในจอ")
+            }
             else {
                 message = scanning ? "ไม่เห็นมือ ให้เห็นทั้งมือและข้อมือ" :
                     (template == nil ? "วางมือบนโต๊ะ ให้เห็นทั้งมือและข้อมือ" : "วางมือให้อยู่ในกรอบ ให้เห็นทั้งมือและข้อมือ")
@@ -401,14 +591,19 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         let outlineHint = template.flatMap { ScanModel.fitHint(ScanModel.fit(points, $0)) }
         handFits = template != nil && outlineHint == nil
 
+        // what keeps a scan or its next round from starting, worst first
+        let problem: String?
+        if !inside { problem = "ให้เห็นทั้งมือและข้อมือในจอ" }
+        else if !wristInView { problem = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ" }
+        else if !straight { problem = "เหยียดนิ้วให้ตรง แนบโต๊ะ" }
+        else if !rightSide { problem = sideHint }
+        else if !spreadOK { problem = spreadHint }
+        else if guide == nil { problem = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ" }
+        else if let b = brightness, b < ScanModel.minBrightness, !torchOn { problem = "มืดไป รอยพับข้อมือจะไม่ชัด กดปุ่ม ไฟฉาย หรือเปิดไฟห้อง" }
+        else { problem = nil }
+
         if !scanning {
-            if !inside { message = "ให้เห็นทั้งมือและข้อมือในจอ" }
-            else if !wristInView { message = "เลื่อนกล้องไปทางแขนอีกนิด ให้เห็นข้อมือและแขนช่วงสั้น ๆ" }
-            else if !straight { message = "เหยียดนิ้วให้ตรง แนบโต๊ะ" }
-            else if !rightSide { message = sideHint }
-            else if !spreadOK { message = spreadHint }
-            else if guide == nil { message = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ" }
-            else if let b = brightness, b < ScanModel.minBrightness, !torchOn { message = "มืดไป รอยพับข้อมือจะไม่ชัด กดปุ่ม ไฟฉาย หรือเปิดไฟห้อง" }
+            if let problem = problem { message = problem }
             else if template == nil {
                 if !canCapture { message = String(format: "ถือมือถือให้ตรงเหนือมือ (เอียงอยู่ %.0f°) แล้วกด ถ่ายกรอบมือ", tilt) }
                 else { message = makingTemplate ? "ถือนิ่ง ๆ กำลังทำกรอบมือ…" : "พร้อมแล้ว กด ถ่ายกรอบมือ" }
@@ -418,8 +613,13 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             return
         }
         if betweenRounds {                                          // nothing is saved until the next round starts
-            if handReady && handFits { message = "วางมือใหม่แล้ว กด สแกนรอบ \(round + 1)" }
-            else { message = "รอบ \(round) เสร็จ ยกมือขึ้นแล้ววางลงใหม่ให้ตรงกรอบ" + (outlineHint.map { "\n" + $0 } ?? "") }
+            guard lifted else { message = betweenMessage(nil); return }
+            if template != nil { nextRound(at: frame.timestamp); return }      // the outline of the hand as it lies now is made
+            var wait = problem ?? (canCapture ? nil : String(format: "ถือมือถือให้ตรงเหนือมือ (เอียงอยู่ %.0f°)", tilt))
+            if wait == nil, let up = palmHeight(frame: frame, hand: hand, W: W, H: H), up > 0.06 { wait = "วางมือให้แนบโต๊ะ" }
+            if wait != nil { settling = []; makingTemplate = false }
+            else if settled(frame, hand, W: W, H: H) { makingTemplate = true }
+            message = betweenMessage(wait)
             return
         }
         guard inside else { skip("hand out of view"); message = "ให้เห็นทั้งมือและข้อมือในจอ"; return }
@@ -451,8 +651,13 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         if roundSaved >= ScanModel.straightFrames {
             if round >= ScanModel.rounds { finish(); return }
             betweenRounds = true
+            lifted = false
+            liftLooks = 0
+            restInView = true
+            roundEnd = frame.timestamp
+            rememberRest(frame, hand, W: W, H: H)
             tick.impactOccurred(intensity: 1)
-            message = "รอบ \(round) เสร็จ ยกมือขึ้นแล้ววางลงใหม่ให้ตรงกรอบ"
+            message = betweenMessage(nil)
             return
         }
         message = outlineHint ?? "รอบ \(round)/\(ScanModel.rounds): ถือนิ่ง ๆ ไว้ ตรงเหนือมือ"

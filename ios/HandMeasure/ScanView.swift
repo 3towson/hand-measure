@@ -52,8 +52,8 @@ struct HandOverlay: View {
 
 /// The outline to keep the hand in, made from the user's own hand when "ถ่ายกรอบมือ" was pressed with the phone
 /// straight above it: the hand's real edge as Vision cut it out (ScanModel.handEdge), or, when that failed, a shape
-/// drawn from the 21 tracked points. It stays on screen through the scan, so the phone stays about as far from the
-/// hand as then (the hand shrinks or grows inside it otherwise). Outside is dimmed before the scan. Dashed white while
+/// drawn from the 21 tracked points. It stays on screen through the round, so the phone stays about as far from the
+/// hand as then (the hand shrinks or grows inside it otherwise); every later round gets its own. Outside is dimmed before the scan. Dashed white while
 /// the hand is off the outline, solid green when it fits.
 struct HandGuide: View {
     let points: [CGPoint]?
@@ -126,7 +126,15 @@ struct ScanView: View {
             VStack(spacing: 10) {
                 hud
                 Spacer()
-                controls
+                HStack(alignment: .bottom) {
+                    controls
+                    // how to lay the hand down, until its outline is taken
+                    if model.template == nil && !model.scanning {
+                        PosePicture(name: model.palmUp ? "flat" : "back", right: true)
+                            .frame(width: 120)
+                            .allowsHitTesting(false)
+                    }
+                }
             }
             .padding()
         }
@@ -145,6 +153,12 @@ struct ScanView: View {
                 .font(.headline)
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
+            if model.tableLikeSkin && (!model.scanning || model.betweenRounds) {
+                Text("โต๊ะสีใกล้สีมือ ความกว้างมืออาจเกินจริง และจะวัดความอ้วนนิ้วไม่ได้ ปูกระดาษขาวหรือแผ่นสีเข้มรองมือก่อน")
+                    .font(.subheadline)
+                    .foregroundStyle(.yellow)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 6) {
                 Text(String(format: "เอียง %.0f°", model.tilt))
                 Text("·")
@@ -199,13 +213,14 @@ struct ScanView: View {
                 .buttonStyle(.bordered)
                 .tint(.white)
 
+                // the next round starts by itself when the hand lies still; the button is for when it does not
                 Button {
-                    model.nextRound()
+                    model.startNextRound()
                 } label: {
-                    Text("สแกนรอบ \(model.round + 1)").frame(maxWidth: .infinity)
+                    Text(model.lifted ? "เริ่มรอบ \(model.round + 1) เลย" : "ยกมือขึ้นก่อน").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!model.handReady || !model.handFits)
+                .disabled(!model.lifted || !model.canCapture || model.makingTemplate)
             } else if model.scanning {
                 Button {
                     model.finish()
