@@ -1,4 +1,4 @@
-# Definition of Done (ทีม Hand × Mouse Fit)
+# Definition of Done (ทีม Hand Match)
 
 > อิง BRIEF 2026-12-22 และ `planning/out/backlog.csv` · งานถือว่า "เสร็จ" ต่อเมื่อผ่านทุกข้อที่เกี่ยวข้อง
 

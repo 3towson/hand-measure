@@ -5,7 +5,7 @@ is, whose part you are helping with, and the rules everyone follows. **Reply to 
 
 ## The project
 
-Hand × Mouse Fit, a student project of three people. A phone measures a user's right hand (iPhone LiDAR scan, or a
+Hand Match (called Hand × Mouse Fit until 2026-12-26), a student project of three people. A phone measures a user's right hand (iPhone LiDAR scan, or a
 photo on a printed A4 mat), a 3D hand is built from the measurements, and it holds 3D models of four mice in the palm,
 claw and fingertip grips, with a fit score. It will be an app and a web page. Plan and status: `docs/PLAN-TH.md` (Thai).
 
