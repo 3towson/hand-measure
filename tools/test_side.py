@@ -19,6 +19,8 @@ from test_engine import SEEDED, open_engine, serve  # noqa: E402
 FINGERS = ['index', 'middle', 'ring', 'little', 'thumb']
 POSES = ['flat', 'index', 'middle', 'fan', 'thumb']            # until version 13; from 14 on the thumb is laid on the table
 POSES_14 = ['flat', 'index', 'middle', 'fan', 'print']
+LEFT = ['left_index', 'left_middle', 'left_ring', 'left_little']   # from version 18: the four fingers in the same pose
+POSES_18 = ['flat', *LEFT, 'print']
 LIGHT_DESK, SKIN_DESK = [206., 198, 184], [199., 152, 127]
 APP = 'window.sent = []; window.webkit = {messageHandlers: {hm: {postMessage: m => window.sent.push(m)}}};'
 
@@ -216,6 +218,23 @@ def fan_frame(hand, rng, k, files, dist, roll, name='fan', ring=38):
     return sc.frame({'pose': name, 'box': FLAT_BOX, 'lmc': []}, k, files)
 
 
+def left_frame(hand, f, rng, k, files, dist, roll, fault=None):
+    """Hand on its edge, finger f bent at its knuckle to the left of the screen, the others up. fault: 'two' (a neighbour points left too),
+    'up' (none does), 'thumb' (so does the thumb, on top)."""
+    sc, big = Scene(dist, rng.uniform(-3, 3), rng), hand['index'] / 19
+    ways = {'index': (0, 0, 58, 82), 'middle': (5, 2, 46, 90), 'ring': (12, 5, 35, 84), 'little': (15, 12, 18, 66)}                      # turned, set back, height, length
+    for g, (turn, back, up, length) in ways.items():
+        if g == f and fault != 'up' or fault == 'two' and g == ('middle' if f == 'index' else 'index'):
+            turn = 66 if g == f else 48
+        a = np.radians(turn + rng.uniform(-3, 3)); out = np.array([-np.cos(a), np.sin(a), 0])
+        tip = np.array([(20 + back) * big, -15 * big, dist - up * big + rng.uniform(-4, 4)]) + out * length * big
+        sc.tube(tip, -out, length * big, lambda s, g=g: thickness(g, s, hand), lambda s, g=g: width(g, s, hand), roll)
+    sc.tube(np.array([24 * big, -15 * big, dist - 34 * big]), [1, 0, 0], 120, lambda s: 0 * s + 36 * big, lambda s: 0 * s + 68 * big)
+    a = np.radians(75 if fault == 'thumb' else -25); out = np.array([-np.cos(a), np.sin(a), 0])                                          # the thumb, on top
+    sc.tube(np.array([60 * big, -20 * big, dist - 84 * big]) + out * 60 * big, -out, 60 * big, lambda s: 0 * s + 18 * big, lambda s: 0 * s + 20 * big)
+    return sc.frame({'pose': 'left_' + f, 'box': FLAT_BOX, 'lmc': []}, k, files)
+
+
 def pose_frame(hand, f, rng, k, files, dist, roll, lost=False):
     """Hand on its little-finger edge. roll 0 is a true side view, 90 the nail (for the thumb the other way round)."""
     sc = Scene(dist, rng.uniform(-3, 3), rng)
@@ -255,6 +274,9 @@ def recording(hand, seed, roll=0.0, wrong=None, dist=300, poses=POSES, desk=None
             else:
                 turned = fault if isinstance(fault, (int, float)) else 90 if pose == 'thumb' else roll
                 size = {f: v * (1 + .1 * i) if f in ('ring', 'little') else v for f, v in hand.items()} if fault == 'shaky' else hand      # moved: another size in every frame
+                if pose in LEFT:
+                    frames.append(left_frame(size, pose[5:], rng, k, files, at, turned, fault))
+                    continue
                 frames.append(fan_frame(size, rng, k, files, at, turned, pose, 8 if fault == 'hidden' else 38) if pose == 'fan' or fault == 'fan' else pose_frame(size, pose, rng, k, files, at, turned, fault == 'lost'))
     man = {'version': 1, 'kind': 'side', 'image': {'w': W, 'h': H}, 'depth': {'w': DW, 'h': DH, 'unit': 'm'}, 'frames': frames}
     files['manifest.json'] = json.dumps(man).encode()
@@ -283,6 +305,9 @@ def simulated():
                  for i, hand in enumerate(('middle', 'large, thick')) for what, desk in (('dark table', None), ('light desk', LIGHT_DESK))}
         lying = pool.submit(recording, HANDS['middle'], 95, 0, {'print': 90}, 300, ['flat', 'print'])
         raised = pool.submit(recording, HANDS['middle'], 96, 0, {'print': 'raised'}, 300, ['flat', 'print'])
+        left = {(name, roll): pool.submit(recording, hand, 60 + 10 * n + roll, roll, None, 300, POSES_18, desk) for n, (name, hand) in enumerate(HANDS.items()) for roll, desk in ((0, None), (15, LIGHT_DESK)) if roll == 0 or name == 'middle'}
+        left_bad = pool.submit(recording, HANDS['middle'], 98, 0, {'left_index': 'two', 'left_middle': 'up', 'left_ring': 75, 'left_little': 'shaky'}, 300, POSES_18)
+        left_thumb = pool.submit(recording, HANDS['middle'], 99, 0, {'left_middle': 'thumb', 'left_little': 'thumb'}, 300, ['flat', 'left_middle', 'left_little'])
         same = pool.submit(recording, HANDS['middle'], 97, 0, None, 300, ['flat'], SKIN_DESK)
         for (name, roll), job in made.items():
             hand, (files, man) = HANDS[name], job.result()
@@ -326,6 +351,21 @@ def simulated():
                 files['manifest.json'] = json.dumps({**man, 'frames': own}).encode()
                 pg = e.page(files); again_ = side_of(e.run(pg)); pg.close()
                 check('   the flat hand taken from a scan gives the same', all(p['ok'] for p in again_['poses']) and abs(max(furthest(again_, HANDS[name]).values()) - max(most.values())) < 0.05)
+        # version 18: the four fingers in one pose, each pointing to the left
+        for (name, roll), job in left.items():
+            pg = e.page(job.result()[0]); side = side_of(e.run(pg)); pg.close()
+            bad, most, lim = [p for p in side['poses'] if not p['ok']], max(v for (f, dim), v in furthest(side, HANDS[name]).items() if dim == 'thickness' and f != 'thumb'), 0.5 if roll == 0 else 1.1
+            base = [s['base']['thickness'] - float(thickness(f, s['base']['at'], HANDS[name])) for f, s in side['fingers'].items() if f != 'thumb' and s.get('base') and s['base']['thickness'] is not None]
+            check(f'fingers pointing left, {name} hand, turned {roll}°: every pose taken, every thickness within {lim} mm, the bases within 2', not bad and most < lim and len(base) == 4 and max(map(abs, base)) < 2,
+                  f"{most:.2f} most, bases {' '.join(f'{x:+.1f}' for x in base)}" + (f' refused: {bad}' if bad else ''))
+        pg = e.page(left_bad.result()[0]); side = side_of(e.run(pg)); pg.close()
+        for name, what, word in (('left_index', 'two fingers pointing left', 'หลายนิ้ว'), ('left_middle', 'no finger pointing left', 'ไม่เห็น'), ('left_ring', 'pointing left with the nail up', 'เล็บ'), ('left_little', 'the pointing finger moves', 'ขยับ')):
+            p = pose(side, name)
+            check(f'{what}: refused', not p['ok'] and word in p['why'], p['why'])
+        check('   and none of them measured', side['measured'] == ['thumb'], side['measured'])
+        pg = e.page(left_thumb.result()[0]); side = side_of(e.run(pg)); pg.close()
+        most = furthest(side, HANDS['middle'])
+        check('the thumb points left as well, on top: the finger below it is measured', all(p['ok'] for p in side['poses']) and max(most[f, 'thickness'] for f in ('middle', 'little')) < 0.6, [p['why'] for p in side['poses']])
         files, _ = lying.result()
         pg = e.page(files); side = side_of(e.run(pg)); pg.close()
         check('the thumb laid on its side: refused at the first take', not pose(side, 'print')['ok'] and 'หันข้าง' in pose(side, 'print')['why'], pose(side, 'print')['why'])
@@ -442,6 +482,19 @@ def simulated():
         pg.close()
         check('a round thumb: asked for once more, then believed; far too narrow: refused', r['flat'][0] and not r['round0'][0] and r['round1'][0] and not r['wrong'][0], r)
         check('the thumb ends where it joins the web, also when that starts slowly', r['web'] == 14 and r['even'] == 13, r)
+
+        # a half-turned thumb (2026-12-26): pointing left it is refused; not seen to its base, once
+        pg = e.page({})
+        r = pg.evaluate("""() => { const j = (w, take, left) => { const p = judgeSidePose('print', [0, 1, 2].map(() => ({take, fist: 60, seen: 1, left, views: {thumb: {w: SIDE_AT.map((_, k) => w[k] ?? null), lines: []}}})), f => SIDE_AT.map(() => 16.5), 61); return [p.ok, (p.why || '').split(' · ')[0]]; };
+          const nail = [14, 15.5, 16.5, 17.3, 17.9, 18.3, 18.7, 19.2, 19.4, 19.8, 20, 19.6, 19.3, 18.9, 18.6, 18.7, 19.2, 20];
+          return {nail: j(nail, 0, 0), left: [j(nail, 0, 1), j(nail, 3, 1)], tip: [j(nail.slice(0, 9), 0, 0), j(nail.slice(0, 9), 1, 0)]}; }""")
+        check('a thumb on its nail: taken; pointing left: refused every time', r['nail'][0] and not any(x[0] for x in r['left']) and 'หันข้าง' in r['left'][0][1], r)
+        check('a thumb not seen to its base: asked for once more', not r['tip'][0][0] and r['tip'][1][0], r)
+        # the middle finger's hidden base: from the thickness for its width there, only in the new pose
+        r = pg.evaluate("""() => { const w = SIDE_AT.map((_, k) => k < 28 ? 18 : null), t = SIDE_AT.map((d, k) => d <= 52.5 ? 18 * 0.92 : null), views = x => ({middle: {w: x, lines: [], spots: {base: 70, mid: 40}}}), all = Object.fromEntries(Object.keys(SIDE_VIEWS).map(f => [f, views(w).middle]));
+          const base = pose => summarizeSide([0, 1].flatMap(() => [{pose: 'flat', set: 1, take: 0, views: all, span: 61}, {pose, set: 1, take: 0, views: views(t), seen: 1, left: 1, fist: 65}])).fingers.middle.base; return {left: base('left_middle'), old: base('middle')}; }""")
+        pg.close()
+        check("the middle finger's hidden base: 1.10 of its width in the new pose, the old one as before", r['left']['est'] and abs(r['left']['thickness'] - 19.8) < .01 and abs(r['old']['thickness'] - 16.56) < .01, r)
 
         # the back of the hand: joints for the 3D hand
         pg = e.page({})

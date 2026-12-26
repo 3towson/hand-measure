@@ -13,12 +13,6 @@ SKIN, DARK, LINE, NAIL = '#dba88b', '#c98f72', '#6b4030', '#f7dfd2'
 SHAPE = f'fill="{SKIN}" stroke="{LINE}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"'
 FOLD = f'fill="none" stroke="{LINE}" stroke-width="4" stroke-linecap="round" opacity=".55"'
 
-# the fist standing on its little-finger edge: curled fingers to the left (palm side), back of the hand to the right
-EDGE_FIST = f'''
-<rect x="62" y="236" width="80" height="46" rx="23" {SHAPE}/><rect x="56" y="272" width="84" height="46" rx="23" {SHAPE}/>
-<path d="M112 238 C112 214 186 206 206 236 C232 274 238 316 262 420 L150 420 C142 380 104 340 104 296 Z" {SHAPE}/>'''
-
-
 def finger(x0, y0, x1, y1, size=34, nail=0):
     """A straight finger from its knuckle to its tip; nail: the sliver of nail seen from the side, on its left (-1) or right (1)."""
     d = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** .5; u, n = ((x1 - x0) / d, (y1 - y0) / d), (-(y1 - y0) / d, (x1 - x0) / d)
@@ -30,26 +24,28 @@ def finger(x0, y0, x1, y1, size=34, nail=0):
     return out
 
 
+def left(which):
+    """The hand on its edge, one finger bent at its knuckle and pointing to the left of the screen, the others up. Drawn from the lowest finger to the
+    highest: the little finger lies on the table, the index finger is nearest to the camera."""
+    up = {'little': (166, 282, 126, 128, 30), 'ring': (172, 268, 152, 90, 34), 'middle': (186, 262, 186, 68, 36), 'index': (204, 262, 222, 88, 36)}
+    out = ''
+    for f, (x0, y0, x1, y1, size) in up.items():
+        long = {'little': 108, 'ring': 128, 'middle': 134, 'index': 126}[f]
+        out += finger(x0, y0, x0 - .94 * long, y0 - .34 * long, size, nail=1) if f == which else finger(x0, y0, x1, y1, size, nail=1)
+    return f'''<path d="M150 272 C152 240 182 224 210 230 C240 238 244 300 268 420 L164 420 C160 380 142 336 150 272 Z" {SHAPE}/>{out}
+<path d="M176 252 C190 244 212 244 224 254 L240 316 L172 332 L166 286 Z" fill="{SKIN}"/>
+{finger(206, 384, 240, 246, 38, nail=1)}'''
+
+
 PICTURES = {
-    # the hand on its edge, ring and little finger bent at the knuckles: each stands free of the others
-    'fan': f'''
-<path d="M150 262 C150 236 176 222 206 228 C236 236 240 300 266 420 L160 420 C156 380 138 330 150 262 Z" {SHAPE}/>
-{finger(172, 250, 158, 74, nail=1)}{finger(160, 262, 88, 142, nail=1)}{finger(160, 290, 54, 284, 32, nail=1)}{finger(200, 262, 208, 86, 38, nail=1)}
-<path d="M186 246 C196 262 214 262 226 250 L236 300 L160 316 L156 262 Z" fill="{SKIN}"/>
-{finger(188, 392, 168, 332, 40)}<path d="M160 326 q8 -12 18 -2 l3 14 q-8 8 -17 4 Z" fill="{NAIL}" stroke="{LINE}" stroke-width="3"/>''',
-    # side view: a slim finger with a full pad on the left, the nail only a sliver on its right edge
-    'side': EDGE_FIST + f'''
-<path d="M133 262 L135 120 C133 84 137 58 153 50 C166 46 173 64 174 92 L180 160 L186 262" {SHAPE}/>
-<path d="M163 53 C173 60 177 80 177 98 L171 98 C171 80 169 66 163 53 Z" fill="{NAIL}" stroke="{LINE}" stroke-width="3"/>
-<path d="M136 172 q12 4 20 0 M135 118 q9 4 16 0" {FOLD}/>
-<path d="M108 330 C92 300 100 272 124 262 C146 254 164 262 160 280 C156 296 138 296 134 312" {SHAPE}/>''',
-    # the same finger with the back of the hand up: the whole nail shows, three knuckles beside it
-    'nail': f'''
-<rect x="150" y="196" width="50" height="76" rx="25" {SHAPE}/><rect x="192" y="206" width="48" height="76" rx="24" {SHAPE}/><rect x="230" y="224" width="42" height="70" rx="21" {SHAPE}/>
-<path d="M96 260 C100 236 130 230 160 238 C200 236 256 250 268 284 C276 320 246 360 240 420 L124 420 C120 370 88 330 96 260 Z" {SHAPE}/>
-<path d="M96 290 L100 90 C100 62 112 48 126 48 C140 48 152 62 152 90 L156 290" {SHAPE}/>
-<path d="M110 92 C108 66 116 58 126 58 C136 58 144 66 142 92 C138 102 114 102 110 92 Z" fill="{NAIL}" stroke="{LINE}" stroke-width="3"/>
-<path d="M108 160 q18 8 36 0 M108 172 q18 8 36 0" {FOLD}/>''',
+    # the four fingers, one at a time, all in the same pose (from version 18)
+    **{f'left-{f}': left(f) for f in ('index', 'middle', 'ring', 'little')},
+    # the same with the back of the hand up: whole nails show
+    'nail': f'''<path d="M118 276 C120 238 160 226 200 228 C244 230 268 250 268 290 C268 340 250 370 246 420 L150 420 C146 372 116 336 118 276 Z" {SHAPE}/>
+{finger(156, 268, 142, 92, 36)}{finger(196, 262, 194, 70, 37)}{finger(238, 272, 246, 104, 34)}{finger(156, 292, 58, 256, 36)}
+<path d="M134 256 C160 240 236 238 256 256 L256 300 L134 316 Z" fill="{SKIN}"/>
+<g fill="{NAIL}" stroke="{LINE}" stroke-width="3"><rect x="131" y="80" width="21" height="28" rx="9" transform="rotate(-4 142 94)"/><rect x="183" y="58" width="22" height="29" rx="9"/><rect x="236" y="92" width="20" height="26" rx="8" transform="rotate(3 246 104)"/><rect x="47" y="245" width="27" height="21" rx="9" transform="rotate(20 60 256)"/></g>
+<path d="M132 176 q17 8 34 0 M178 164 q17 8 34 0 M226 182 q16 8 32 0 M116 268 q-8 14 -2 26" {FOLD}/>''',
     # the closed hand palm down, the thumb laid on the table beside it, the whole nail up
     'print': f'''
 <path d="M150 250 C196 214 262 226 280 268 C296 312 276 360 268 420 L136 420 C128 372 118 300 150 250 Z" {SHAPE}/>

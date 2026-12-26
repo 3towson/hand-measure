@@ -10,8 +10,9 @@ import AVFoundation
 /// palm-up scan shows its width. The first recording (2026-12-22) was taken with the back of the hand up in every finger
 /// pose, which nobody noticed until it was on a computer. So the engine page (web/side.js) measures each pose right after
 /// it is taken, and a pose that shows the nail instead of the side is refused at once.
-/// Ring and little finger share one pose, bent at the knuckles ("fan"): held straight with the others curled, as in version 9,
-/// most people cannot stretch the ring finger, and the hand hides both. The thumb shows its nail, level with the table ("print", from
+/// The four fingers are taken in the same pose, one after the other ("left_index" to "left_little", from version 18): the hand on its edge,
+/// that finger bent at its knuckle to the left of the screen, the others up. (Before, index and middle were held up alone and ring and little
+/// bent together, and people mixed the three poses up.) The thumb shows its nail, level with the table ("print", from
 /// version 14; it may lie on it or not). The back of the hand ("back", from version 15) gives no thickness but the places of the
 /// joints, for the 3D hand.
 /// The flat hand the other poses are compared with comes from the person's scan; it is asked for only when that is no use.
@@ -23,19 +24,22 @@ struct SidePose {
     let picture: String    // Poses/pose-<picture>.png, drawn by tools/make_pose_art.py
     let hint: String
     let spoken: String
-    var wide: Bool { ["flat", "fan", "back"].contains(key) }      // the whole hand goes into the frame, not one finger
+    var wide: Bool { key != "print" }              // the whole hand goes into the frame, not one finger
+    var left: Bool { key.hasPrefix("left_") }      // one of the four fingers
 }
 
 final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
     static let poses = [
         SidePose(key: "flat", title: "หงายมือแบน", picture: "flat",
                  hint: "หงายมือขวาบนโต๊ะ นิ้วเหยียดตรง ห่างกันนิดเดียว ให้ทั้งมืออยู่ในกรอบ", spoken: "หงายมือแบนบนโต๊ะ"),
-        SidePose(key: "index", title: "นิ้วชี้", picture: "side",
-                 hint: "ตั้งมือบนสันมือเหมือนจะจับมือทักทาย นิ้วก้อยอยู่ล่าง เหยียดนิ้วชี้นิ้วเดียว นิ้วอื่นงอเก็บ เล็บหันไปทางขวา", spoken: "ตั้งมือบนสันมือ เหยียดนิ้วชี้ ให้เล็บหันไปทางขวา"),
-        SidePose(key: "middle", title: "นิ้วกลาง", picture: "side",
-                 hint: "มือตั้งเหมือนเดิม เหยียดนิ้วกลางนิ้วเดียว นิ้วอื่นงอเก็บ เล็บหันไปทางขวา", spoken: "เหยียดนิ้วกลาง"),
-        SidePose(key: "fan", title: "นิ้วนางกับก้อย", picture: "fan",
-                 hint: "มือตั้งเหมือนเดิม ชี้กับกลางเหยียดตรงชิดกัน พับนิ้วนางลงครึ่งทาง พับนิ้วก้อยจนเกือบเป็นมุมฉากไปทางซ้าย กางให้ห่างกัน นิ้วโป้งเก็บลงมาทางข้อมือ", spoken: "ชี้กับกลางเหยียดตรง พับนิ้วนางครึ่งทาง พับนิ้วก้อยไปทางซ้าย"),
+        SidePose(key: "left_index", title: "นิ้วชี้", picture: "left-index",
+                 hint: "ตั้งมือบนสันมือเหมือนจะจับมือทักทาย นิ้วก้อยอยู่ล่าง พับนิ้วชี้จากโคนนิ้วให้ชี้ไปทางซ้าย นิ้วอื่นรวมทั้งนิ้วโป้งชี้ขึ้นขอบบนจอ", spoken: "ตั้งมือบนสันมือ ให้นิ้วชี้ชี้ไปทางซ้าย นิ้วอื่นชี้ขึ้น"),
+        SidePose(key: "left_middle", title: "นิ้วกลาง", picture: "left-middle",
+                 hint: "ท่าเดิม เปลี่ยนเป็นนิ้วกลางชี้ไปทางซ้าย นิ้วอื่นชี้ขึ้น", spoken: "เปลี่ยนเป็นนิ้วกลางชี้ไปทางซ้าย"),
+        SidePose(key: "left_ring", title: "นิ้วนาง", picture: "left-ring",
+                 hint: "ท่าเดิม เปลี่ยนเป็นนิ้วนางชี้ไปทางซ้าย นิ้วอื่นชี้ขึ้น", spoken: "เปลี่ยนเป็นนิ้วนางชี้ไปทางซ้าย"),
+        SidePose(key: "left_little", title: "นิ้วก้อย", picture: "left-little",
+                 hint: "ท่าเดิม เปลี่ยนเป็นนิ้วก้อยชี้ไปทางซ้าย นิ้วอื่นชี้ขึ้น", spoken: "เปลี่ยนเป็นนิ้วก้อยชี้ไปทางซ้าย"),
         SidePose(key: "print", title: "นิ้วโป้ง", picture: "print",
                  hint: "กำมือ ยื่นนิ้วโป้งไปทางขอบบนจอให้พ้นนิ้วอื่น ขนานกับโต๊ะ จะวางแตะโต๊ะหรือยกไว้ก็ได้ ต้องเห็นเล็บเต็ม", spoken: "กำมือ ยื่นนิ้วโป้งไปข้างหน้า ให้เห็นเล็บเต็ม"),
         SidePose(key: "back", title: "หลังมือ", picture: "back",
@@ -461,7 +465,7 @@ struct FingerSideCamera: View {
     @ViewBuilder private var pictures: some View {
         if model.phase == .ready || model.phase == .refused {
             VStack(spacing: 8) {
-                if model.phase == .refused && model.pose.picture == "side" {
+                if model.phase == .refused && model.pose.left {
                     PosePicture(name: "nail", right: false).frame(width: 96)
                 }
                 PosePicture(name: model.pose.picture, right: true).frame(width: 96)
@@ -577,8 +581,8 @@ struct FingerSideView: View {
             Section {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(spacing: 6) {
-                        PosePicture(name: "side", right: true)
-                        Text("เห็นด้านข้างนิ้ว เล็บอยู่ที่ขอบขวา")
+                        PosePicture(name: "left-index", right: true)
+                        Text("นิ้วที่วัดชี้ไปทางซ้าย เห็นด้านข้างนิ้ว")
                     }
                     VStack(spacing: 6) {
                         PosePicture(name: "nail", right: false)
@@ -588,7 +592,7 @@ struct FingerSideView: View {
                 .font(.footnote)
                 .multilineTextAlignment(.center)
                 Label("โต๊ะสีอะไรก็ได้ที่ต่างจากสีมือชัด ๆ (สีเข้มแม่นที่สุด) แสงสว่าง ถือมือถือด้วยมือซ้ายเหนือมือขวาราว 30 ซม. ให้ขนานโต๊ะ", systemImage: "1.circle")
-                Label("ทำตามท่าที่แอปบอก ให้ปลายนิ้วชี้ไปทางขอบบนจอ และนิ้วอยู่ในกรอบ", systemImage: "2.circle")
+                Label("ท่าเดียวกัน 4 นิ้ว: ตั้งมือบนสันมือ ให้นิ้วที่แอปบอกชี้ไปทางซ้ายนิ้วเดียว นิ้วอื่นชี้ขึ้น จากนั้นเป็นท่านิ้วโป้งกับหลังมือ ให้มืออยู่ในกรอบ", systemImage: "2.circle")
                 Label("กดปุ่มถ่ายแล้วค้างไว้ราว 2 วินาที แอปจะตรวจทันที ถ้าท่าไม่ถูกจะให้ถ่ายใหม่", systemImage: "3.circle")
                 Label("รอบแรก \(FingerSideModel.poses.count - 1) ท่า รอบสอง \(FingerSideModel.poses.count - 2) ท่า เพื่อดูว่าได้ค่าเดิมไหม ท่ามือแบนใช้ภาพจากสแกนล่าสุดของคนเดียวกัน", systemImage: "4.circle")
             } header: {
