@@ -1,8 +1,10 @@
-"""Draw the pictures of the finger-thickness poses for the app: ios/HandMeasure/Poses/pose-*.png.
+"""Draw the pictures of the flat hand, its back and the wrong finger pose for the app: ios/HandMeasure/Poses/pose-*.png.
 
     python tools/make_pose_art.py
 
 What the phone should see from above, fingertips to the top of the screen. Drawings, not photos: the repo is public.
+The poses for the finger thickness (pose-left-index, -middle, -ring, -little and pose-print) are not made here: from version 19 they
+are drawings the owner gave (2026-12-26), cut from one picture.
 Needs playwright (as test_engine.py). FingerSideView.swift shows them by name.
 """
 import os
@@ -24,35 +26,13 @@ def finger(x0, y0, x1, y1, size=34, nail=0):
     return out
 
 
-def left(which):
-    """The hand on its edge, one finger bent at its knuckle and pointing to the left of the screen, the others up. Drawn from the lowest finger to the
-    highest: the little finger lies on the table, the index finger is nearest to the camera."""
-    up = {'little': (166, 282, 126, 128, 30), 'ring': (172, 268, 152, 90, 34), 'middle': (186, 262, 186, 68, 36), 'index': (204, 262, 222, 88, 36)}
-    out = ''
-    for f, (x0, y0, x1, y1, size) in up.items():
-        long = {'little': 108, 'ring': 128, 'middle': 134, 'index': 126}[f]
-        out += finger(x0, y0, x0 - .94 * long, y0 - .34 * long, size, nail=1) if f == which else finger(x0, y0, x1, y1, size, nail=1)
-    return f'''<path d="M150 272 C152 240 182 224 210 230 C240 238 244 300 268 420 L164 420 C160 380 142 336 150 272 Z" {SHAPE}/>{out}
-<path d="M176 252 C190 244 212 244 224 254 L240 316 L172 332 L166 286 Z" fill="{SKIN}"/>
-{finger(206, 384, 240, 246, 38, nail=1)}'''
-
-
 PICTURES = {
-    # the four fingers, one at a time, all in the same pose (from version 18)
-    **{f'left-{f}': left(f) for f in ('index', 'middle', 'ring', 'little')},
-    # the same with the back of the hand up: whole nails show
+    # the usual mistake: a finger pointing left with the back of the hand up, so whole nails show
     'nail': f'''<path d="M118 276 C120 238 160 226 200 228 C244 230 268 250 268 290 C268 340 250 370 246 420 L150 420 C146 372 116 336 118 276 Z" {SHAPE}/>
 {finger(156, 268, 142, 92, 36)}{finger(196, 262, 194, 70, 37)}{finger(238, 272, 246, 104, 34)}{finger(156, 292, 58, 256, 36)}
 <path d="M134 256 C160 240 236 238 256 256 L256 300 L134 316 Z" fill="{SKIN}"/>
 <g fill="{NAIL}" stroke="{LINE}" stroke-width="3"><rect x="131" y="80" width="21" height="28" rx="9" transform="rotate(-4 142 94)"/><rect x="183" y="58" width="22" height="29" rx="9"/><rect x="236" y="92" width="20" height="26" rx="8" transform="rotate(3 246 104)"/><rect x="47" y="245" width="27" height="21" rx="9" transform="rotate(20 60 256)"/></g>
 <path d="M132 176 q17 8 34 0 M178 164 q17 8 34 0 M226 182 q16 8 32 0 M116 268 q-8 14 -2 26" {FOLD}/>''',
-    # the closed hand palm down, the thumb laid on the table beside it, the whole nail up
-    'print': f'''
-<path d="M150 250 C196 214 262 226 280 268 C296 312 276 360 268 420 L136 420 C128 372 118 300 150 250 Z" {SHAPE}/>
-<path d="M176 262 q14 -26 34 -8 M212 252 q18 -22 34 0 M246 262 q18 -14 28 10" {FOLD}/>
-<path d="M120 420 C104 372 96 330 98 286 L94 118 C92 78 104 54 122 54 C142 54 154 78 154 118 L158 236 C170 286 168 340 172 420 Z" {SHAPE}/>
-<path d="M106 104 C104 76 112 66 123 66 C134 66 142 76 141 104 C137 114 110 114 106 104 Z" fill="{NAIL}" stroke="{LINE}" stroke-width="3"/>
-<path d="M107 166 q17 8 36 0 M106 178 q18 8 38 0" {FOLD}/>''',
     # the flat hand from its back: thumb on the left, nails and the folds over the joints
     'back': f'''<g transform="translate(340 0) scale(-1 1)">
 <rect x="66" y="112" width="34" height="150" rx="17" transform="rotate(-12 83 262)" {SHAPE}/><rect x="102" y="66" width="37" height="190" rx="18" transform="rotate(-3 120 256)" {SHAPE}/>
