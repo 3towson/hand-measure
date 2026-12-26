@@ -132,7 +132,10 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
   - Thumb 2.0 -> 0.8 (its thickness is believed only up to `SIDE_WEB` from the tip, the web follows). A round thumb looks like one seen from the side:
     17 right takes of the second hand were refused; up to `SIDE_ROUND` the second take is now believed.
   - Second hand still too large everywhere: middle segments +0.9 to +5.9, bases +4 to +8, thumb +5. Tape too tight or the app: not known.
-    Its hand length is 4.9 under the tape, all three rounds alike; that tape is to be repeated.
+  - Second hand, hand length: its tape size of 23 Dec was wrong (taken again on 26 Dec, 8 shorter). Against the new one the app is not short but long:
+    +2.1 on average over 8 scans on four surfaces (+1.5 to +3.1), width +2.2 over 6 (+0.7 to +3.3). So every "second hand 5.9 / 6.3 / 12 short" further
+    down is void. The first hand is at -0.4 and -0.3 (15 scans): `TAPE_EXTRA` (1.7, one hand's) is probably about 1 too much for the two together.
+    Not changed: two hands are too few, wait for a third and fourth and keep one out of the fit.
   - Not handled: a long nail is part of a side outline in some takes and not in others (5 apart on one finger).
 - Version 16 (2026-12-26, branch `mos/v16-wrist-line`; differences in mm): `CREASE_SHARE`, how dark a line across the wrist must be against the
   darkest one, 0.65 -> 0.8. A palm line 12 nearer the fingers, 0.55-0.69 as dark, had won two rounds of three (length 12.7 short, and `combineRounds`
