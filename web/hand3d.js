@@ -34,7 +34,7 @@ const Hand3D = (() => {
   const THICK = [[0.1, 0.82], [0.4, 0.91], [0.75, 1.03]];
   // palm thickness / hand width, thumb (knuckle to tip) / hand length as a tape reads it (0.32-0.39 on the three hands scanned:
   // a guessed thumb can be 6 mm off)
-  const PALM_T = 0.32, THUMB = 0.35;
+  const PALM_T = 0.345, THUMB = 0.35;
   // Hand length is a tape's, down the skin from the wrist crease (measure.js, alongSkin). In a straight line the hand is
   // about this much shorter (mm; SKIN_EXTRA there), and that line is what places the knuckles.
   const TAPE_OVER = 5.1, TAPE_EXTRA = 1.7;
@@ -109,17 +109,22 @@ const Hand3D = (() => {
     // and how far the heel of the hand stands out, so that a tape on the skin reads the hand length.
     const flat = S._hl_flat;                                 // the same scan's length along the table, if it is known
     hand.reach = (flat > 0 && Math.abs(L - flat - TAPE_OVER - TAPE_EXTRA) < 5 ? flat + TAPE_EXTRA : L - TAPE_OVER) - hand.fingers.middle.len;
-    hand.side = 0; hand.deep = 1; hand.heel = 1; hand.close = 1;
+    hand.side = 0; hand.deep = 0; hand.heel = 0; hand.close = 1; hand.full = 0; hand.fill = [0, 0, 0];
     const apart = (hand.knuckles.index.side || 0) - (hand.knuckles.little.side || 0);      // measured, so it does not follow the palm's sides
     for (let i = 0; i < 20; i++) {
-      const p = pose(hand), at = q => distance(p, q), t = tape(profile(hand, p, at)), wide = across(hand, p, at), side = hand.side + (W - wide) / 2;
-      if (i > 6 && Math.abs(W - wide) < 0.1) break;          // usually done by then; not when the measured knuckles nearly fill the hand width
+      const p = pose(hand), at = q => distance(p, q), t = tape(profile(hand, p, at)), wide = across(hand, p, at), side = hand.side + (W - wide) / 2, thin = hand.palm + hand.full - palmDepth(p, at);
+      if (i > 6 && Math.abs(W - wide) < 0.1 && Math.abs(thin) < 0.1 && Math.abs(L - t) < 0.1) break;
       hand.side = apart ? clamp(side, -0.09 * W, 0.1 * W) : side;
       if (hand.side !== side) hand.close *= 1 + (side - hand.side) * 2 / apart;             // no believable palm fits the measured knuckles: they give way to the hand width
-      hand.deep *= hand.palm / palmDepth(hand, p, at);
-      hand.heel += 0.1; const more = tape(profile(hand, p, at)) - t;
-      const heel = hand.heel - 0.1 + clamp(0.1 * (L - t) / Math.max(more, 0.05), -0.3, 0.3);
-      hand.heel = clamp(heel, 0.2, 1.7);
+      hand.deep += thin;
+      // LiDAR smears the palm's edge towards the table, so next to thick fingers it can come out so thin that the palm would be hollow. Flesh is
+      // put under the knuckles of the ring, middle and index finger (at most 3 mm), and the whole palm gets up to 1.8 mm thicker than measured.
+      const dips = ['ring', 'middle', 'index'].map(f => hollow(p, at, p.base[f]));
+      hand.fill = hand.fill.map((v, k) => clamp(v + 0.7 * (dips[k][0] - 1), 0, 3));
+      hand.full = clamp(hand.full + 0.4 * (Math.max(...dips.map(d => d[1])) - 2), 0, 1.8);
+      hand.heel += 1; const more = tape(profile(hand, p, at)) - t;
+      const heel = hand.heel - 1 + clamp((L - t) / Math.max(more, 0.1), -2, 2);
+      hand.heel = clamp(heel, -1.5, 1.5);
       if (hand.heel !== heel) hand.reach += (L - t) / 2;     // no believable heel does it: the knuckles give way
     }
     return hand;
@@ -172,7 +177,7 @@ const Hand3D = (() => {
         u = turn(unit(minus([0, 1, 0], d.map(v => v * d[1]))), d, -tp.roll * RAD);
       } else {
         const [kx, kz] = KNUCKLE[f], a = spread[f] * RAD, k = hand.knuckles[f];
-        o = [k.side == null ? kx * (hand.width + 2 * hand.side) - Math.sin(FLAT.spread[f] * RAD) * F[f].beyond : k.side * hand.close, top - half - 0.5 + k.high, hand.reach - F.middle.beyond - (k.behind == null ? kz * hand.length + F[f].beyond - F.middle.beyond : k.behind)];
+        o = [k.side == null ? kx * (hand.width + 2 * hand.side) - Math.sin(FLAT.spread[f] * RAD) * F[f].beyond : k.side * hand.close, top - half + 0.5 + k.high, hand.reach - F.middle.beyond - (k.behind == null ? kz * hand.length + F[f].beyond - F.middle.beyond : k.behind)];
         d = [Math.sin(a), 0, Math.cos(a)]; u = [0, 1, 0];
       }
       p.knuckle[f] = o;                                      // the joint, and where the finger length ends: the palm, the webs and the hand width go by that
@@ -214,7 +219,9 @@ const Hand3D = (() => {
     // the finger is straight and the finger gets thinner on the palm side, as on a hand lying on its back. At the middle and the end
     // joint the back stands out a little, more when bent, and the palm side is shallower: that is where its creases are.
     const rise = joints.filter(j => th || j.k > 0).map(j => [j.tip, (j.k === 2 ? 0.065 : 0.085) * (1 + 1.2 * Math.sin(Math.abs(j.bent))) * j.r, 0.5 * j.r]);
-    const lift = Float32Array.from({length: F.t.length}, (_, d) => (th ? 0 : 0.8 * (base - F.t[d]) / 2) + rise.reduce((t, [at, high, long]) => t + high * Math.exp(-(((d - at) / long) ** 2) / 2), 0));
+    // From the crease at its base on, the finger is only bone in the palm: thinner on the palm side, so that the flesh of the palm shows and not the root.
+    const all = F.len + (th ? 0 : F.beyond), root = d => th ? 1 : 1 - 0.4 * ease(d, 0.8 * F.len, F.len + 6), half = Float32Array.from({length: Math.ceil(all) + 2}, (_, d) => read(F.t, d) / 2 * root(d));
+    const lift = Float32Array.from({length: half.length}, (_, d) => read(F.t, d) / 2 - half[d] + (th ? 0 : 0.8 * (base - read(F.t, d)) / 2) + rise.reduce((t, [at, high, long]) => t + high * Math.exp(-(((d - at) / long) ** 2) / 2), 0));
     // the knuckle: the round head of the bone in the palm, which stands out when the finger bends
     const j = joints[0], r = j.r, head = th ? null : [0.8 * r, base / 2 + KNUCKLE_UP[0] + KNUCKLE_UP[1] * Math.sin(clamp(j.bent, 0, 1.5)), 1.05 * r];
     return {f, c: b.c, r: b.r + 5, lift, at(p) {
@@ -222,9 +229,11 @@ const Hand3D = (() => {
       for (const q of list) {
         const x = p[0] - q.o[0], y = p[1] - q.o[1], z = p[2] - q.o[2];
         const lx = x * q.s[0] + y * q.s[1] + z * q.s[2], ly = x * q.u[0] + y * q.u[1] + z * q.u[2], lz = x * q.d[0] + y * q.d[1] + z * q.d[2];
-        const end = q.last ? q.len - F.cap : q.len, t = clamp(lz, 0, end), d = q.tip - t, w = read(F.w, d) / 2, h = read(F.t, d) / 2;
+        const end = q.last ? q.len - F.cap : q.len, t = clamp(lz, 0, end), d = q.tip - t, w = read(F.w, d) / 2, h = read(half, d);
         const e = ellipsoid(lx, ly - read(lift, d), lz - t, w, h, q.last && lz > end ? F.cap : h);
-        if (e < m) m = e;
+        // skin rounds off the inner side of a bent joint; a straight finger is not made thicker
+        const soft = m < 1e8 ? 3.5 * Math.sin(clamp(joints[q.k - (th ? 1 : 0)].bent, 0, 1.5)) : 0;
+        m = soft > 0.1 ? smin(m, e, soft) : Math.min(m, e);
       }
       if (head) { const v = minus(p, j.o), y = inner(v, j.up); if (y > 0) m = smin(m, ellipsoid(inner(v, j.s), y, inner(v, j.along), ...head), 4 * clamp(y / 6, 0, 1)); }
       return m;
@@ -241,7 +250,7 @@ const Hand3D = (() => {
     const on = (f, d, y) => { const b = bones[f][0]; return add(add(b.o, b.d, d), b.u, y); };
     for (let i = 0; i < 3; i++) {
       const [f, g] = [FOUR[i], FOUR[i + 1]], d = q => 0.04 * F[q].len, r = (read(F[f].t, F[f].len) + read(F[g].t, F[g].len)) / 4;
-      out.push(web(on(f, F[f].beyond, -1), on(f, F[f].beyond + d(f), -0.12 * r), on(g, F[g].beyond, -1), on(g, F[g].beyond + d(g), -0.12 * r), 0.8 * r, 0.42 * r, 6));
+      out.push(web(on(f, F[f].beyond, 0.5), on(f, F[f].beyond + d(f), -0.12 * r), on(g, F[g].beyond, 0.5), on(g, F[g].beyond + d(g), -0.12 * r), 0.55 * r, 0.42 * r, 6));
     }
     const t = bones.thumb, x = kn.index;
     out.push(web(t[0].o, add(t[1].o, t[1].d, 0.18 * t[1].len), [0.5 * x[0], -0.05 * hand.palm, 0.3 * x[2]], [0.9 * x[0], 0.02 * hand.palm, 0.88 * x[2]], 0.34 * hand.palm, 0.16 * hand.palm, 14));
@@ -264,27 +273,56 @@ const Hand3D = (() => {
     return x => { const q = clamp(x, a[0], c[0]); return a[2] + k1 * (q - a[0]) + k2 * (q - a[0]) * (q - b[0]); };
   }
   // The palm: cross-sections from the forearm (v < 0) over the wrist crease (0) to the knuckles (1). Its sides, as parts
-  // of the hand width, and how deep it goes below the middle plane, as parts of the palm's thickness:
+  // of the hand width:
   const THUMB_SIDE = [[-0.4, 0.335], [0, 0.35], [0.25, 0.37], [0.6, 0.385], [0.85, 0.41], [1, 0.40]];
   const LITTLE_SIDE = [[-0.4, 0.335], [0, 0.375], [0.2, 0.47], [0.5, 0.535], [0.8, 0.56], [1, 0.575]];
-  const DEPTH = [[-0.4, 0.42], [0, 0.42], [0.2, 0.44], [0.5, 0.46], [0.8, 0.44], [1, 0.42]];
-  const HEEL = [[-0.4, 0.40], [-0.1, 0.52], [0, 0.55], [0.2, 0.40], [0.5, 0.05], [0.6, 0]];               // and the heel of the hand on top of that
+  // How high the palm stands over the table when the hand lies on its back, as parts of the hand width: rows from the forearm to the
+  // fingers (v from -0.4, every 0.2), columns from the little finger's side to the thumb's (x / hand width from -0.6, every 0.15). It is the
+  // mean of what LiDAR saw on four hands (seven scans), as the weights of a smooth surface (quadratic B-spline), with the
+  // muscle of the thumb, which is a part of its own, taken off.
+  const RELIEF = [
+    [0.462, 0.465, 0.473, 0.494, 0.514, 0.517, 0.525, 0.528, 0.526],
+    [0.458, 0.459, 0.460, 0.474, 0.494, 0.510, 0.527, 0.534, 0.522],
+    [0.452, 0.453, 0.454, 0.468, 0.488, 0.504, 0.511, 0.507, 0.505],
+    [0.445, 0.448, 0.470, 0.496, 0.512, 0.518, 0.516, 0.499, 0.483],
+    [0.433, 0.439, 0.466, 0.471, 0.472, 0.470, 0.450, 0.435, 0.449],
+    [0.414, 0.420, 0.422, 0.400, 0.396, 0.413, 0.434, 0.441, 0.422],
+    [0.381, 0.401, 0.368, 0.324, 0.314, 0.330, 0.394, 0.440, 0.354],
+    [0.329, 0.317, 0.299, 0.280, 0.274, 0.268, 0.274, 0.250, 0.195],
+    [0.305, 0.293, 0.256, 0.244, 0.238, 0.238, 0.238, 0.220, 0.171],
+  ];
+  function relief(u, v) {
+    const a = (u + 0.6) / 0.15, b = (v + 0.4) / 0.2, i = clamp(Math.round(a), 0, 8), j = clamp(Math.round(b), 0, 8), f = clamp(a - i, -0.5, 0.5), g = clamp(b - j, -0.5, 0.5);
+    const wu = [0.5 * (0.5 - f) ** 2, 0.75 - f * f, 0.5 * (0.5 + f) ** 2], wv = [0.5 * (0.5 - g) ** 2, 0.75 - g * g, 0.5 * (0.5 + g) ** 2];
+    let t = 0;
+    for (let y = 0; y < 3; y++) { const row = RELIEF[clamp(j + y - 1, 0, 8)]; for (let x = 0; x < 3; x++) t += wv[y] * wu[x] * row[clamp(i + x - 1, 0, 8)]; }
+    return t;
+  }
+  const filled = (p, x) => { const [r, m, i] = p.hand.fill, at = x => along([[1.5 * p.base.ring[0], 0.6 * r], [p.base.ring[0], r], [0, m], [p.base.index[0], i]], x); return (at(x - 6) + 2 * at(x) + at(x + 6)) / 4; };
+  // the three pads between the roots of the fingers (mm; too small for LiDAR, so by eye)
+  const pads = (u, v) => { const g = ((v - 0.93) / 0.075) ** 2; return g > 9 ? 0 : 1.3 * Math.exp(-g / 2) * [0.14, -0.115, -0.33].reduce((t, c) => t + Math.exp(-(((u - c) / 0.05) ** 2) / 2), 0); };
   const smooth = (pts, x) => (along(pts, x - 0.08) + 2 * along(pts, x) + along(pts, x + 0.08)) / 4;       // rounds the corners of the lines above
   // the back of the hand follows the measured heights of the knuckles, from the middle of the palm on
   function archLine(hand, kn) {
     const pts = [...FOUR].reverse().map(f => [kn[f][0], hand.knuckles[f].high]);
     return x => (along(pts, x - 6) + 2 * along(pts, x) + along(pts, x + 6)) / 4;
   }
-  const KNUCKLE_UP = [1.3, 2.4];                             // how far a knuckle stands out on the back, straight and what a right angle adds (mm, by eye)
+  const archAt = (p, x, v) => p.arch ? p.arch(x) * ease(v, 0.3, 0.9) : 0;
+  const KNUCKLE_UP = [1, 2.4];                             // how far a knuckle stands out on the back, straight and what a right angle adds (mm, by eye)
+  // A hand on its back lies on the backs of the fingers, the hand and the wrist (the knuckles that stand out when it hangs free give way):
+  // the table is this much behind the flat back of the hand (mm, by eye)
+  const REST = 1;
   const NP = 2.4, WRIST = -30;                               // roundness of a cross-section (2 = ellipse); the forearm is cut off here
   function palmAt(p, q) {
-    const h = p.hand, W = h.width, T = h.palm, zk = p.line(q[0]), v = q[2] / zk, vc = clamp(v, -0.5, 1), grow = clamp((vc - 0.3) / 0.7, 0, 1);
+    const h = p.hand, W = h.width, T = h.palm, zk = p.line(q[0]), v = q[2] / zk, vc = clamp(v, -0.5, 1), grow = h.side < 0 ? ease(vc, 0.7, 1) : clamp((vc - 0.3) / 0.7, 0, 1);      // a palm too wide for the fingers gets narrower only where they begin
     const R = smooth(THUMB_SIDE, vc) * W + h.side * grow, L = smooth(LITTLE_SIDE, vc) * W + h.side * grow, hw = (R + L) / 2, x = q[0] - (R - L) / 2;
-    const bump = (cx, cz, sx, sz) => Math.exp(-(((q[0] - cx * W) / (sx * W)) ** 2 + ((q[2] - cz * zk) / (sz * zk)) ** 2) / 2);
-    const below = (smooth(DEPTH, vc) + 0.12 * bump(-0.27, 0.35, 0.13, 0.2) + 0.06 * bump(-0.1, 0.9, 0.3, 0.1)) * T * h.deep + smooth(HEEL, vc) * T * h.heel;
     // the back: flat to the knuckles, which stand out of it, so it falls a little there; and as low as the knuckles were seen to be
-    const above = Math.max((0.5 - 0.08 * ease(vc, 0.72, 1)) * T + (p.arch ? p.arch(q[0]) * ease(vc, 0.3, 0.9) : 0), 0.25 * T);
-    const a = Math.abs(x) / hw, mid = 0.05 * T, y = q[1] - mid, b = y > 0 ? above - mid : below + mid, s = Math.abs(y) / b, dz = Math.max(0, q[2] - zk), c = dz / 11;
+    const arch = archAt(p, q[0], vc), back = (0.5 - 0.08 * ease(vc, 0.72, 1)) * T + arch;
+    // the palm side, from the table under the knuckles; `deep` and `heel` (mm) fit it to the palm thickness and to the tape
+    // Past the knuckles it runs out under the fingers.
+    const dz = Math.max(0, q[2] - zk), tall = relief(q[0] / W, Math.min(v, 1.2)) * W + (v > 0.65 ? ease(v, 0.65, 0.88) * filled(p, q[0]) : 0) + pads(q[0] / W, v) - 0.05 * dz * dz + h.deep * ease(v, 0.25, 0.65) + h.heel * (1 - ease(v, 0.2, 0.6));
+    const low = Math.min(0.5 * T + REST - tall + arch, back - 0.3 * T), b = (back - low) / 2, y = q[1] - (back + low) / 2;
+    const a = Math.abs(x) / hw, s = Math.abs(y) / b, c = dz / 11;
     const m = a ** NP + s ** NP + c ** NP, n = m ** (1 / NP);
     if (n < 1e-3) return -b;
     const g = Math.hypot(a ** (NP - 1) / hw, s ** (NP - 1) / b, c ** (NP - 1) / 11) / n ** (NP - 1);
@@ -305,10 +343,12 @@ const Hand3D = (() => {
     return m;
   }
 
-  // ---- the folds of the skin at the joints. They are finer than the triangles, so every point of the surface only says where
-  // on a joint it lies, and the page draws the folds from that: [along the finger from the fold's middle (+ to the tip), across it,
-  // both in half finger widths, which fold (see FOLD, + 8 for every finger), how much of it (0-1)].
-  const FOLD = {knuckle: 0, middle: 1, end: 2, middlePalm: 3, endPalm: 4, basePalm: 5};
+  // ---- the folds of the skin at the joints, the lines of the palm and the nails. They are finer than the triangles, so every point of the
+  // surface only says where on a joint it lies, and the page draws them from that: [along the finger from the fold's middle (+ to the tip), across it,
+  // both in half finger widths, which fold (see FOLD, + 8 for every finger), how much of it (0-1)]. For the palm: [to the thumb side,
+  // to the fingers from the wrist crease], both in hand widths, as if every palm were as long as the usual one.
+  const FOLD = {knuckle: 0, middle: 1, end: 2, middlePalm: 3, endPalm: 4, basePalm: 5, palm: 6, nail: 7}, PALM_LONG = 1.07;
+  const NAIL = 0.8;                                          // half a nail's length / half the finger's width
   function foldAt(p, q, n) {
     let part = null, near = 1e9, next = 1e9;                 // the finger the point lies on, and how far off that finger and the next one are
     for (const f of p.parts) {
@@ -316,7 +356,8 @@ const Hand3D = (() => {
       const d = f.at(q);
       if (d < near) { next = near; near = d; part = f; } else if (d < next) next = d;
     }
-    if (near > 8) return [0, 0, 0, 0];
+    const v = q[2] / p.line(q[0]), lines = ease(-n[1], 0.25, 0.6) * ease(-v, -1.05, -0.99) * ease(v, -0.3, -0.2), palm = [q[0] / p.hand.width, v * PALM_LONG, 8 * ALL.length + FOLD.palm, lines];
+    if (near > 8) return lines > 0 ? palm : [0, 0, 0, 0];
     const f = part.f, F = p.hand.fingers[f], th = f === 'thumb', js = p.joints[f], id = 8 * ALL.indexOf(f), out = [9, 0, id, 0];
     const off = j => Math.abs(inner(minus(q, j.o), j.along)), onPalm = inner(n, js.reduce((a, j) => off(j) < off(a) ? j : a).up) < 0;
     let other = 9;                                           // how far the second nearest fold is
@@ -326,26 +367,32 @@ const Hand3D = (() => {
       if (Math.abs(a) >= Math.abs(out[0])) { other = Math.min(other, Math.abs(a)); return; }
       other = Math.abs(out[0]);
       out[0] = a; out[1] = c; out[2] = id + kind;
-      out[3] = much * ease(Math.abs(inner(n, j.up)), 0.1, 0.5) * ease(-Math.abs(a), -1, -0.8) * ease(-Math.abs(c), -1.4, -1.1);
+      out[3] = much * (kind === FOLD.nail ? ease(inner(n, j.up), 0, 0.3) : ease(Math.abs(inner(n, j.up)), 0.1, 0.5)) * ease(-Math.abs(a), -1, -0.8) * ease(-Math.abs(c), -1.4, -1.1);
     };
     if (onPalm) {                                            // where the creases were seen; when the finger closes they end up in the bend
       const [end, middle, base] = F.crease, last = js[js.length - 1], mid = js[js.length - 2], b = p.bones[f][0], seen = (j, d) => (d - j.tip) * (1 - ease(Math.abs(j.bent), 0.2, 1));
       offer(last, seen(last, end), FOLD.endPalm, ease(-near, -5, -2.5));
       offer(mid, seen(mid, middle), th ? FOLD.endPalm : FOLD.middlePalm, ease(-near, -5, -2.5));
       if (!th) offer({o: add(b.o, b.d, b.tip - base), along: b.d, up: b.u, s: b.s, half: 1, r: read(F.w, base) / 2}, 0, FOLD.basePalm, ease(-near, -8, -5.5));
-    } else for (const j of js) {                             // the skin over a bent joint is stretched, so its folds go
-      const kind = th ? [0, FOLD.end, FOLD.middle][j.k] : [FOLD.knuckle, FOLD.middle, FOLD.end][j.k];
-      offer(j, 0, kind, (1 - 0.7 * ease(Math.abs(j.bent), 0.3, 1.4)) * ease(-near, -5, j.k ? -2 : -4));
+    } else {
+      for (const j of js) {                                  // the skin over a bent joint is stretched, so its folds go
+        const kind = th ? [0, FOLD.end, FOLD.middle][j.k] : [FOLD.knuckle, FOLD.middle, FOLD.end][j.k];
+        offer(j, 0, kind, (1 - 0.7 * ease(Math.abs(j.bent), 0.3, 1.4)) * ease(-near, -5, j.k ? -2 : -4));
+      }
+      const b = p.bones[f][2], r = 0.9 * read(F.w, 10) / 2;  // the nail ends 1 mm before the fingertip
+      offer({o: add(b.o, b.d, b.len - 1 - NAIL * r), along: b.d, up: b.u, s: b.s, half: 1, r}, 0, FOLD.nail, 1);
     }
     // nothing half way between two folds or between two fingers, where neighbouring points belong to different ones
     out[3] *= ease(other - Math.abs(out[0]), 0.25, 0.6) * ease(next - near, 1.5, 4.5);
-    return out;
+    if (out[3] > 0 || !lines) return out;
+    palm[3] *= ease(Math.abs(out[0]), 1, 1.35);              // nor next to a finger's crease
+    return palm;
   }
 
   // ---- triangles: a grid of cubes, one point in every cube the skin passes through ("surface nets"), each point then
   // moved onto the skin itself. Blocks far from the skin are skipped.
   function surface(hand, ps, step = 2) {
-    const p = pose(hand, ps), at = (x, y, z) => distance(p, [x, y, z]), pts = [...ALL.flatMap(f => p.bones[f].flatMap(b => [b.o, boneEnd(b)])), [-0.5 * hand.width, 0, 0], [0.45 * hand.width, 0, WRIST]];
+    const p = pose(hand, ps), at = (x, y, z) => distance(p, [x, y, z]), pts = [...ALL.flatMap(f => p.bones[f].flatMap(b => [b.o, boneEnd(b)])), [-0.5 * hand.width, 0, 0], [0.45 * hand.width, 0, WRIST], [0, 12 - 0.4 * hand.width, 0]];
     const lo = [0, 1, 2].map(i => Math.min(...pts.map(q => q[i])) - 26), hi = [0, 1, 2].map(i => Math.max(...pts.map(q => q[i])) + 26);
     lo[2] = WRIST - 2.5 * step;
     const S = 4, n = [0, 1, 2].map(i => Math.ceil((hi[i] - lo[i]) / step / S) * S + 1), [nx, ny, nz] = n, id = (i, j, k) => i + nx * (j + ny * k);
@@ -378,6 +425,10 @@ const Hand3D = (() => {
         if (a) index.push(q[0], q[1], q[2], q[0], q[2], q[3]); else index.push(q[0], q[2], q[1], q[0], q[3], q[2]);
       }
     }
+    // in a sharp crease the slope of distance() can point any way (a dark speck): there the triangles around the point give the normal
+    const around = new Float64Array(pos.length), P = i => [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]];
+    for (let t = 0; t < index.length; t += 3) { const o = P(index[t]), g = times(minus(P(index[t + 1]), o), minus(P(index[t + 2]), o)); for (let c = 0; c < 9; c++) around[3 * index[t + Math.floor(c / 3)] + c % 3] += g[c % 3]; }
+    for (let i = 0; i < pos.length; i += 3) { const g = unit([around[i], around[i + 1], around[i + 2]]); if (g[0] * nor[i] + g[1] * nor[i + 1] + g[2] * nor[i + 2] < 0.6) for (let c = 0; c < 3; c++) nor[i + c] = g[c]; }
     return {positions: new Float32Array(pos), normals: new Float32Array(nor), folds: new Float32Array(fold), index: new Uint32Array(index), pose: p};
   }
 
@@ -394,6 +445,11 @@ const Hand3D = (() => {
     const reach = (o, d) => Math.max(...[-15, -12, -9, -6, -3, 0, 3, 6, 9].map(h => outward(at, [o[0], y + h, o[2]], d)));
     return reach(a, e) + reach(b, e.map(v => -v)) + Math.hypot(a[0] - b[0], a[2] - b[2]);
   }
+  // how far the skin of the palm lies inside a straight line from a finger's root to the heel of the hand: [near the root, further back]
+  function hollow(p, at, b) {
+    const low = t => { const z = mix(b[2] + 6, 0.3 * b[2], t), x = b[0] * (0.6 + 0.4 * z / b[2]); return -outward(at, [x, 0, z], [0, -1, 0]); }, a = low(0), e = low(1), dip = t => low(t) - mix(a, e, t);
+    return [Math.max(dip(0.12), dip(0.2)), Math.max(dip(0.3), dip(0.4), dip(0.5))];
+  }
   // the palm side of the hand in the plane from the wrist crease through the middle fingertip: [z, y] from the crease to
   // where the finger's end is reached (its last 0.3 mm run up the nail)
   function profile(hand, p, at) {
@@ -408,9 +464,13 @@ const Hand3D = (() => {
     return h.slice(1).reduce((t, q, i) => t + Math.hypot(q[0] - h[i][0], q[1] - h[i][1]), 0);
   }
   // the spots where the app reads the palm's thickness: between the middle of the palm and the wrist and knuckles
-  const palmSpots = p => { const c = [0, 0, 0.55 * p.base.middle[2]]; return [c, ...[[0, 0, 0], ...FOUR.map(f => p.base[f])].flatMap(q => [0.2, 0.4, 0.6].map(t => [mix(c[0], q[0], t), 0, mix(c[2], q[2], t)]))]; };
+  // (measure.js: from the mean of the tracker's wrist and knuckles towards each of them; the tracker's wrist lies a little inside the hand)
+  const palmSpots = p => { const five = [[0, 0, 0.07 * p.base.middle[2]], ...FOUR.map(f => p.base[f])], c = [0, 1, 2].map(i => i === 1 ? 0 : five.reduce((t, q) => t + q[i], 0) / 5); return [c, ...five.flatMap(q => [0.2, 0.4, 0.6].map(t => [mix(c[0], q[0], t), 0, mix(c[2], q[2], t)]))]; };
   const high = v => { const s = [...v].sort((a, b) => a - b), i = 0.75 * (s.length - 1); return mix(s[Math.floor(i)], s[Math.ceil(i)], i % 1); };
-  const palmDepth = (hand, p, at) => high(palmSpots(p).map(q => outward(at, q, [0, -1, 0]))) + Math.max(...palmSpots(p).map(q => outward(at, q, [0, 1, 0])));
+  // from the table to the palm; there the arch of the knuckles is flat
+  const half = p => [0, 0, 0.5 * p.base.middle[2]];          // the back is flat there, the knuckles do not reach that far
+  const flatter = (p, q) => archAt(p, q[0], q[2] / p.line(q[0]));
+  const palmDepth = (p, at) => high(palmSpots(p).map(q => outward(at, q, [0, -1, 0]) + flatter(p, q))) + outward(at, half(p), [0, 1, 0]) + REST;
 
   // ---- the same sizes read off the triangles, as a caliper and a tape would: this is the check of the finished hand
   // closed outlines where a plane cuts the triangles, as [a, b] along the plane's two directions
@@ -460,8 +520,9 @@ const Hand3D = (() => {
     const end = loop.reduce((s, q) => q[0] > s[0] ? q : s), line = [];
     for (let i = 0; i <= 180; i++) { const z = (end[0] - 0.3) * i / 180; let low = null; loop.forEach((q, j) => { const r = loop[(j + 1) % loop.length]; if (q[0] <= z !== r[0] <= z) { const y = mix(q[1], r[1], (z - q[0]) / (r[0] - q[0])); if (low == null || y < low) low = y; } }); if (low != null) line.push([z, low]); }
     out.length = tape(line); out.straight = end[0];
-    const P = mesh.positions, ys = palmSpots(p).map(q => { const l = cut(mesh, q, [0, 0, 1], [1, 0, 0], up).find(l => holds(l, 0, 0)); let lo = 0, hi = 0; l.forEach((r, i) => { const s = l[(i + 1) % l.length]; if (r[0] <= 0 !== s[0] <= 0) { const y = mix(r[1], s[1], -r[0] / (s[0] - r[0])); lo = Math.min(lo, y); hi = Math.max(hi, y); } }); return [lo, hi]; });
-    out.palm = high(ys.map(y => -y[0])) + Math.max(...ys.map(y => y[1]));
+    // [lowest, highest] skin over a point of the palm
+    const P = mesh.positions, over = q => { const l = cut(mesh, q, [0, 0, 1], [1, 0, 0], up).find(l => holds(l, 0, 0)); let lo = 0, hi = 0; l.forEach((r, i) => { const s = l[(i + 1) % l.length]; if (r[0] <= 0 !== s[0] <= 0) { const y = mix(r[1], s[1], -r[0] / (s[0] - r[0])); lo = Math.min(lo, y); hi = Math.max(hi, y); } }); return [q[1] + lo, q[1] + hi]; };
+    out.palm = high(palmSpots(p).map(q => flatter(p, q) - over(q)[0])) + over(half(p))[1] + REST;
     for (const f of ALL) {
       const bones = p.bones[f], q = bones[2], first = f === 'thumb' ? 1 : 0;
       let far = 0; for (let i = 0; i < P.length; i += 3) { const v = [P[i] - q.o[0], P[i + 1] - q.o[1], P[i + 2] - q.o[2]], z = inner(v, q.d); if (z > far && Math.hypot(inner(v, q.s), inner(v, q.u)) < 12) far = z; }
@@ -470,7 +531,7 @@ const Hand3D = (() => {
       r.mid = slice(hand, mesh, f, F[f].mid);
       out.fingers[f] = r;
     }
-    const tops = Object.fromEntries(FOUR.map(f => [f, domeAt(mesh, p.knuckle[f], 0.85 * read(F[f].w, F[f].len) / 2)]));
+    const tops = Object.fromEntries(FOUR.map(f => [f, domeAt(mesh, p.knuckle[f], 0.55 * read(F[f].w, F[f].len) / 2)]));
     for (const f of FOUR) out.fingers[f].knuckle = f === 'middle' ? 0 : Math.hypot(tops[f][0] - tops.middle[0], tops[f][1] - tops.middle[1]);
     return out;
   }

@@ -8,7 +8,8 @@
 What must hold (E4-01): every size within 2 mm of the value put in; a changed value changes the hand by as much and
 nothing else; the finger proportions follow the values. Also: the surface has no holes, bending keeps a finger's sizes, and
 hands from small to large can be built. The joints: the knuckles sit where a photo of the back shows them (shape.back; wholly,
-partly or not known), every joint stands out on the back and has its folds and creases, also when the fingers bend. Needs playwright, as tools/test_engine.py does. Exit code 1 on a failure.
+partly or not known), every joint stands out on the back and has its folds and creases, also when the fingers bend.
+The palm: full from the finger roots to the heel of the hand, no hollow (owner, 2026-12-26). Needs playwright, as tools/test_engine.py does. Exit code 1 on a failure.
 """
 import json, os, sys
 
@@ -108,6 +109,21 @@ JOINTS = """v => {
   return out;
 }"""
 
+# The palm side under the index, middle and ring finger, from the finger's root to the heel: how far the skin lies inside a straight
+# line between the two at most (hollow), how much thicker the heel is than the root (rise, seven real scans: 17-24 mm), the steepest place (mm per mm), and which of
+# palm lines and nails no point of the surface carries.
+PALM = """v => {
+  const h = Hand3D.build(v), mesh = Hand3D.surface(h), p = mesh.pose, out = {hollow: 0, rise: [], steep: 0, lost: []}, W = mesh.folds;
+  for (const f of ['index', 'middle', 'ring']) {
+    const b = p.base[f], low = z => { let y = 0; while (y > -60 && Hand3D.distance(p, [b[0] * (0.6 + 0.4 * z / b[2]), y, z]) < 0) y -= 0.05; return y; }, z0 = b[2] + 6, z1 = 0.3 * b[2], y0 = low(z0), y1 = low(z1);
+    out.rise.push(y0 - y1); let last = y0;
+    for (let z = z0 - 1; z > z1; z -= 1) { const y = low(z); out.hollow = Math.max(out.hollow, y - (y0 + (y1 - y0) * (z0 - z) / (z0 - z1))); out.steep = Math.max(out.steep, Math.abs(y - last)); last = y; }
+  }
+  const has = k => { for (let i = 0; i < W.length; i += 4) if (W[i + 2] === k && W[i + 3] > 0.8) return true; return false; };
+  Hand3D.FINGERS.forEach((f, n) => { if (!has(8 * n + 7)) out.lost.push('nail ' + f); }); if (!has(46)) out.lost.push('palm lines');
+  return out;
+}"""
+
 FOLDS_DRAWN = """view => {
   const {look, skin, hand} = window.__hand, p = Hand3D.pose(hand), c = document.getElementById('view'), F = skin.geometry.getAttribute('folds'), keep = F.array.slice(), j = p.joints.middle[1], n = p.joints.middle[2];
   const shot = o => { look(view, 200, o); const t = document.createElement('canvas'); t.width = c.width; t.height = c.height; const g = t.getContext('2d'); g.drawImage(c, 0, 0); return g.getImageData(c.width / 2 - 8, c.height / 2 - c.width * 0.03, 16, c.width * 0.06).data; };
@@ -139,6 +155,11 @@ def main():
         check(r['open'] == 0 and r['ml'] > 100, f'{name}: closed surface facing outwards ({r["tris"]} triangles, {r["open"]} open edges)')
         return r
 
+    def palm(pg, name, v):
+        r = pg.evaluate(PALM, v)
+        check(r['hollow'] < 3 and min(r['rise']) > 8 and r['steep'] < 1.8, f'{name}: a full palm, at most {r["hollow"]:.1f} mm inside a straight line from finger root to heel, the heel {min(r["rise"]):.0f}-{max(r["rise"]):.0f} mm thicker, steepest {r["steep"]:.1f}')
+        check(not r['lost'], f'{name}: palm lines and nails {r["lost"] or ""}')
+
     def joints(pg, name, v, seen):
         """seen: how many of the 8 knuckle places and 12 joint places the photo of the back must have settled"""
         r = pg.evaluate(JOINTS, v)
@@ -166,6 +187,7 @@ def main():
                 off = [x for _, x in pg.evaluate(BENT, v)]
                 check(max(off) < 1, f'{os.path.basename(a)}: bending changes a finger by at most {max(off):.2f} mm')
                 joints(pg, os.path.basename(a), v, None)
+                palm(pg, os.path.basename(a), v)
         v = pg.evaluate(MADE_UP)
         full = pg.evaluate(f'v => {{ v.shape.back = {BACK}; return v; }}', v)
         if 'typed' in parts and not args:
@@ -173,10 +195,12 @@ def main():
                 w = pg.evaluate('([L, W]) => manualHand({hand_length: L, hand_width: W})', [L, W])
                 sizes(pg, f'only length {L} and width {W}', w)
                 joints(pg, f'only length {L} and width {W}', w, None)
+                palm(pg, f'only length {L} and width {W}', w)
             check(pg.evaluate('() => Hand3D.build({summary: {hand_length: {median: 180}, hand_width: null}})') is None, 'no hand without a hand width')
         if 'made-up' in parts and not args:
             sizes(pg, 'made-up hand', v)
             joints(pg, 'made-up hand', v, None)
+            palm(pg, 'made-up hand', v)
             # one value changed: that size follows, the others stay
             for key, by in (('hand_width', 5), ('hand_width', -5), ('hand_length', 5), ('palm_thickness', 3), ('index_length', 5), ('ring_width', 2),
                             ('middle_thickness', -2), ('thumb_length', 4), ('little_width', 2), ('thumb_width', 2)):
@@ -188,6 +212,7 @@ def main():
         if 'back' in parts and not args:                     # the knuckles and joints from a photo of the back
             sizes(pg, 'with the back', full)
             joints(pg, 'with the back', full, (8, 12))
+            palm(pg, 'with the back', full)
             # wider apart only as far as the hand width has room for them
             for key, by in (('index_knuckle', 2), ('little_knuckle', -3), ('hand_width', 4), ('hand_length', -4), ('ring_length', 4)):
                 d = pg.evaluate(CHANGE, [full, key, by])

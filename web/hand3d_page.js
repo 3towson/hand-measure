@@ -13,7 +13,7 @@ let values, hand, typed = null;                                // typed: hand le
 const canvas = $('view'), renderer = new THREE.WebGLRenderer({canvas, antialias: true}), scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(28, 1, 10, 3000), turning = new OrbitControls(camera, canvas), middle = new THREE.Vector3(8, 0, 78);
 const skin = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({color: 0xdba888, roughness: 0.72}));
-// The folds of the skin at the joints: finer than the triangles, so they are drawn here, for every pixel, from where Hand3D.surface says
+// The folds of the skin at the joints, the lines of the palm and the nails: finer than the triangles, so they are drawn here, for every pixel, from where Hand3D.surface says
 // the pixel lies on a joint (folds: along, across, which fold, how much). Lengths along and across are half finger widths, depths mm; placed and shaped by eye.
 const FOLDS = `
 varying vec4 vFold;
@@ -23,6 +23,19 @@ float fold(vec2 q, float at, float bow, float from, float to, float deep, float 
   float c = q.y, x = q.x - at * (1.0 - bow * c * c) + 0.028 * sin(4.3 * c + 2.9 * n) + 0.014 * sin(11.0 * c + 5.1 * n);
   return crease(x, 0.0, deep * (0.8 + 0.2 * sin(6.0 * c + 3.7 * n)), 0.058, blur) * smoothstep(from - 0.18, from + 0.18, c) * (1.0 - smoothstep(to - 0.18, to + 0.18, c));
 }
+// The lines of a palm: q is [to the thumb side, to the fingers from the wrist crease] in hand widths; where they usually run, by eye, not measured
+float line(float off, float slope, float along, float from, float to, float deep, float blur) {
+  return crease(off / sqrt(1.0 + slope * slope) + 0.003 * sin(38.0 * along) + 0.0015 * sin(95.0 * along), 0.0, deep, 0.0075, blur) * smoothstep(from, from + 0.07, along) * (1.0 - smoothstep(to - 0.09, to, along));
+}
+float palmLines(vec2 q, float blur) {
+  float u = q.x, v = q.y, s, t, d;
+  s = clamp((u + 0.52) / 0.66, 0.0, 1.0); d = line(v - 0.86 + 0.03 * s - 0.20 * s * s * s, (0.60 * s * s - 0.03) / 0.66, u, -0.52, 0.15, 0.30, blur);               // under the fingers, up between index and middle
+  s = clamp((0.41 - u) / 0.77, 0.0, 1.0); d += line(v - 0.865 + 0.05 * s + 0.22 * s * s, (0.05 + 0.44 * s) / 0.77, -u, -0.43, 0.38, 0.27, blur);                    // across the middle
+  t = clamp((0.865 - v) / 0.77, 0.0, 1.0); d += line(u - 0.41 + 0.36 * (1.0 - exp(-4.5 * t)), 2.1 * exp(-4.5 * t), -v, -0.87, -0.10, 0.32, blur);                      // round the thumb's muscle
+  d += line(v - 0.02 * u * u, 0.0, u, -0.36, 0.36, 0.24, blur) + line(v + 0.055 - 0.03 * u, 0.0, u, -0.30, 0.27, 0.14, blur);                                       // the wrist: the first one is where the hand length starts
+  return d;
+}
+float nail(vec2 q) { return pow(abs(q.x / 0.8), 3.0) + pow(abs(q.y / 0.74), 2.6); }                                                                                // 1 at the nail's edge
 float foldDepth(vec4 f, float blur) {
   float id = floor(f.z + 0.5), kind = mod(id, 8.0), s = 0.13 * sin(2.6 * id), d = 0.0; vec2 q = f.xy;
   if (kind < 0.5)                                              // back: knuckle, faint
@@ -35,16 +48,21 @@ float foldDepth(vec4 f, float blur) {
   else if (kind < 3.5)                                         // palm side: right across the finger, two close together at the middle joint
     d = fold(q, -0.10, 0.6, -2.0, 2.0, 0.30, id, blur) + fold(q, 0.15 + 0.3 * s, -0.3, -0.75 + s, 2.0, 0.20, id + 1.0, blur);
   else if (kind < 4.5) d = fold(q, 0.0, 0.0, -2.0, 2.0, 0.28, id, blur);
-  else d = fold(q, -0.10, 0.4, -2.0, 0.7 + s, 0.17, id, blur) + fold(q, 0.12, -0.4, -2.0, 2.0, 0.24, id + 1.0, blur);
+  else if (kind < 5.5) d = fold(q, -0.10, 0.4, -2.0, 0.7 + s, 0.17, id, blur) + fold(q, 0.12, -0.4, -2.0, 2.0, 0.24, id + 1.0, blur);
+  else if (kind < 6.5) d = palmLines(q, blur);
+  else { float e = nail(q); d = 0.16 * exp(-pow((e - 1.0) / 0.22, 2.0)) * (1.0 - smoothstep(0.35, 0.62, q.x)); }    // the skin round a nail, not at its free end
   return d * f.w;
 }`;
 skin.material.onBeforeCompile = m => {
   m.vertexShader = m.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 folds; varying vec4 vFold;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFold = folds;');
   m.fragmentShader = m.fragmentShader.replace('#include <common>', '#include <common>' + FOLDS)
     .replace('#include <color_fragment>', `#include <color_fragment>
-      float blur = 0.7 * fwidth(vFold.x), deep = foldDepth(vFold, blur), back = 1.0 - step(2.5, mod(floor(vFold.z + 0.5), 8.0));
+      float blur = 0.7 * (mod(floor(vFold.z + 0.5), 8.0) > 5.5 ? max(fwidth(vFold.x), fwidth(vFold.y)) : fwidth(vFold.x)), deep = foldDepth(vFold, blur), kind = mod(floor(vFold.z + 0.5), 8.0), back = 1.0 - step(2.5, kind), plate = step(6.5, kind) * (1.0 - smoothstep(0.8, 1.0, nail(vFold.xy))) * vFold.w;
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.93, 0.80, 0.76), 0.5 * back * vFold.w * exp(-2.5 * dot(vFold.xy, vFold.xy)));    // a joint is a little redder
-      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.40, 0.34), min(1.0, 2.2 * deep));`)
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.40, 0.34), min(1.0, 2.2 * deep));
+      diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(1.05, 1.02, 1.06), vec3(1.14, 1.28, 1.42), smoothstep(0.56, 0.64, vFold.x + 0.12 * vFold.y * vFold.y)), plate);`)
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor, 0.32, plate);`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       { // the slope of the folds, as in three.js's bump maps
         vec3 at = -vViewPosition, sx = dFdx(at), sy = dFdy(at), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1) * faceDirection;
@@ -58,7 +76,7 @@ turning.enablePan = false; turning.minDistance = 120; turning.maxDistance = 1200
 const draw = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (!w) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); grid.visible = camera.position.y > grid.position.y; renderer.render(scene, camera); };
 turning.addEventListener('change', draw); new ResizeObserver(draw).observe(canvas);
 const VIEWS = {back: [0, 1, -0.001], palm: [0, -1, 0.001], thumb: [1, 0.12, 0], little: [-1, 0.12, 0], start: [0.55, 0.75, -0.6]};
-function look(name, far = 510 * Math.max(1, 0.95 / camera.aspect), at = middle) { turning.target.set(...at); camera.position.set(...VIEWS[name]).normalize().multiplyScalar(far).add(turning.target); turning.update(); draw(); }
+function look(name, far = 510 * Math.max(1, 0.95 / camera.aspect), at = middle) { turning.target.set(...at); camera.position.set(...(VIEWS[name] || name)).normalize().multiplyScalar(far).add(turning.target); turning.update(); draw(); }
 
 // ---- hand and table
 const bent = () => { const b = $('bend').value / 100, four = [42 * b, 52 * b, 32 * b]; return {flex: {index: four, middle: four, ring: four, little: four, thumb: [12 * b, 28 * b, 0]}, thumb: {out: 47 - 12 * b, down: 4 + 26 * b, roll: 45 + 20 * b}, spread: {index: 8 - 6 * b, little: -17 + 9 * b, ring: -7 + 3 * b}}; };
