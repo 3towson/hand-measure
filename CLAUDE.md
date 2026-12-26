@@ -32,6 +32,8 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `tools/make_engine.py` | Builds `ios/HandMeasure/Engine/engine.html` by copying in `web/style.css`, the result section of `index.html`, js-aruco2, `web/measure.js`, `mat/hm-mat-a4.json` (as `MAT`), `web/mat.js`, `web/card.js`, `web/side.js` and `web/engine_main.js` (one file, so Swift is unchanged), `ios/HandMeasure/Engine/hand3d.html` from `hand3d.html`, and the same result section into `webcam.html`. **Never edit the two pages in `Engine/` by hand; run this after every change in `web/`, `mat/` or to the result section.** |
 | `tools/test_engine.py` | Runs engine.html headless on scans in `scans/` and prints the summary and per-frame crease lengths. `--mat`: first, per frame, the mat's camera height and table plane next to LiDAR's, and how far the mat centre moves in the app's world (camera `pose`). `--seed`: a fixed Math.random, so a change that should not move the numbers can be shown to give exactly the same output (the plane fit and colour model sample at random: thumb length moves up to ~3 mm between plain runs). |
 | `tools/compare_versions.py`, `docs/VERSIONS-TH.md` | Which version is good or bad: runs the engine of every version in the table of `docs/VERSIONS-TH.md` on the scans listed in `scans/version-set.tsv` (git-ignored: scan folder, whose hand, real length, real width) and prints only the differences in mm. Results are kept in `scans/_versions/`, so a new version costs a minute or two. |
+| `tools/compare_scans.py` | **Run this after a change to the measuring** (after `make_engine.py`): every real scan under `scans/` through the engine on `main` and the new one, side by side, with the error against `scans/tape.txt`. Two to three minutes for 41 scans. `--old <commit>` compares with another version. Its output holds real measurements: only differences may go into tracked files. |
+| `tools/test_sim.py`, `tools/sim_hand.js` | The measuring code on simulated hands of known size (size, curl, spread, skin and table colours vary; coarse LiDAR), `main` against the working copy; exit code 1 when hand length or width got worse. Needs no scan, under half a minute. The simulated LiDAR is a guess: it checks the geometry, it does not show that a real scan gets better (see the finger-height trial below). |
 | `tools/test_card.py`, `tools/card_test.html`, `tools/card_test.js` | Card path on real frames before there is a webcam scan: draws a card on the palm of LiDAR scan frames where LiDAR puts the palm's surface, finds it, measures without depth and compares with LiDAR (true palm thickness / 30 mm / guessed focal length). |
 | `tools/test_webcam.py` | webcam.html end to end in headless Chrome with a fake camera playing such frames (`scans/_fake_webcam.y4m`); needs the internet (MediaPipe CDN). |
 | `tools/test_manual.py` | Checks `manualHand` (good and bad values, same result twice) and the web page's form, headless, offline. |
@@ -76,8 +78,8 @@ The repo owner may merge his own PR without an approval (admin bypass) when no t
    link between them. Not synced: `scans/` (with `tape.txt`), `ipa/`, Claude memory and chat history. Write what both
    machines need here. Then `git switch -c mos/<id>-<slug>` (or go back to the open branch of that task).
 1. Change `web/measure.js` (measuring) and/or `ios/HandMeasure/*.swift` (app).
-2. `python tools/make_engine.py`, then `python tools/test_engine.py scans/<scan>` on every scan in `scans/`;
-   compare with the previous numbers before and after the change.
+2. `python tools/make_engine.py`, then `python tools/compare_scans.py` (every scan in `scans/`, `main` against the
+   change); `python tools/test_engine.py scans/<scan>` for the details of one scan.
 3. Commit and push the branch (ask the owner before pushing). There is no Mac: Swift compiles only in GitHub Actions,
    which builds on a push to **any** branch that touches `ios/**` (`gh run list -b <branch> -L 3`,
    `gh run view <id> --log-failed`), so the owner tests the branch's IPA before anything is merged.
@@ -310,6 +312,13 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 - Five back-to-back 3-round scans with build ff6bc05 (2026-12-19, 08:31-08:34): hand length +0.5 mm on average against
   tape (each +0.1 to +0.9), sd 0.33 mm between scans; hand width sd 0.29 mm; the rounds of a scan within 0.3 mm.
   Measuring work paused there by the owner (mat test and front-camera thickness waiting).
+- Finger heights from LiDAR, tried 2026-12-22 and **not taken**: instead of the fixed 8 mm (`FH`), the height of each
+  finger was read from the volume under it, and hand length became that of the finger stretched. On simulated hands the
+  length error fell from 1.8 to 0.6 mm, but on the owner's 26 scans of the current app it grew from 0.91 to 1.16 mm
+  (mean size against tape; worse in 20 of 26). The fingertip height is noise on a real hand: below the table in 46% of
+  the frames, scan medians from -9 to +12 mm for the same hand. Taking the hand's edge where the colour changes fastest
+  (instead of half way) made the same scans 0.91 to 0.99 mm and every finger 0.2-0.4 mm wider (`CIRC_K` would need a new
+  fit); its effect on a light table is not known, there are hardly any scans on one.
 - Webcam + card, first try with the owner's real webcam (2026-12-21): **not usable yet; paused by the owner.** The
   camera opens, but no frame ever passed the checks, so there is no measurement. Fixed on the way: the page tracked
   the left hand pressing the card (#7, MediaPipe handedness) and kept frames with the card lying across or the wrist
