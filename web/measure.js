@@ -5,7 +5,7 @@
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '16';
+const VERSION = '17';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -450,7 +450,11 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       const d = t / n * dt, o = off(c, d), side = 1.6 * half / mmpx;
       return {d, e1: on(d, o - side), e2: on(d, o + side)};
     });
-    return {widths, creases: up ? creases : null, folds: up ? null : creases, tip: end};
+    // half way between the two creases, where a tape goes round "the middle of the middle segment". A crease lies on top of the finger, twice
+    // as high as the outline whose end the distance is counted from
+    const far = c => { const d = sub(to3d(lerp2(c.e1, c.e2, 0.5), 2 * hm, K, pl), to3d(end, hm, K, pl)), k = dot(d, pl.n); return norm(sub(d, pl.n.map(x => x * k))); };
+    const middle = up && creases[0] && creases[1] ? (far(creases[0]) + far(creases[1])) / 2 : null;
+    return {widths, creases: up ? creases : null, folds: up ? null : creases, tip: end, middle};
   }
 
   const m = {}, lines = [];
@@ -759,10 +763,22 @@ function fingerShape(results, sum) {
     out[f] = {length, seg: seen ? [length - mid, mid - end, end] : segs.map(x => x * length),
       widths: Object.keys(at).map(Number).sort((a, b) => a - b).filter(d => at[d].length >= need).map(d => [d, median(at[d])]),
       from: {length: L ? 'scan' : 'estimate', seg: seen ? 'scan' : 'estimate'}};
+    const middle = along.map(a => a.middle).filter(x => x != null);
+    if (seen && middle.length >= need) out[f].middle = median(middle);
     const nail = median(results.map(r => r.m._nail && r.m._nail[f]).filter(x => x != null));
     if (nail >= NAIL_MIN) out[f].nail = nail;                  // mm of nail past the flesh, left out of the length
   }
   return out;
+}
+// The width of the middle segment is taken half way between the finger's creases (shape[f].middle), not between the tracked joints as in
+// measureFrame: those lie 4-5 mm too near the palm, and there a finger's circumference grows by 5-6 mm per cm (2026-12-26, two hands).
+function middleSpots(sum, shape) {
+  for (const f of ['index', 'middle', 'ring', 'little']) {
+    const s = shape && shape[f], old = sum[f + '_width2'], d = s && s.middle, i = d ? s.widths.findIndex(p => p[0] >= d) : -1;
+    if (i < 1 || s.widths[i][0] - s.widths[i - 1][0] > 2 * SHAPE_STEP) continue;
+    const [a, b] = [s.widths[i - 1], s.widths[i]], w = a[1] + (b[1] - a[1]) * (d - a[0]) / (b[0] - a[0]), by = old ? w - old.median : 0;
+    sum[f + '_width2'] = {median: w, p25: old ? old.p25 + by : w, p75: old ? old.p75 + by : w, n: old ? old.n : 1};
+  }
 }
 // Hand values typed in by the user, for anyone without LiDAR or the printed mat (backlog E1-04): hand length and hand
 // width only, the two values that matter most. The summary has the same shape as summarize's, so whatever reads a scan

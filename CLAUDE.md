@@ -124,6 +124,16 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
+- Version 17 (2026-12-26, branch `mos/v17-finger-spots`; differences in mm): only finger sizes. Against the tape, 8 recordings of one hand and
+  one of a second (its first on the dark mat):
+  - The middle segment was measured between the tracked joints, 2-4 (second hand 5-9) nearer the palm than half way between the creases, and circumference
+    grows there by 5-6 per cm. Now half way (`shape[f].middle`, `middleSpots`, `applySide`): mean size 1.6 -> 0.6, second hand 4.1 -> 3.1. Nothing was
+    fitted. It also settles the index finger's old +3 to +4 there; at the index finger's base +2 to +6 is still open.
+  - Thumb 2.0 -> 0.8 (its thickness is believed only up to `SIDE_WEB` from the tip, the web follows). A round thumb looks like one seen from the side:
+    17 right takes of the second hand were refused; up to `SIDE_ROUND` the second take is now believed.
+  - Second hand still too large everywhere: middle segments +0.9 to +5.9, bases +4 to +8, thumb +5. Tape too tight or the app: not known.
+    Its hand length is 4.9 under the tape, all three rounds alike; that tape is to be repeated.
+  - Not handled: a long nail is part of a side outline in some takes and not in others (5 apart on one finger).
 - Version 16 (2026-12-26, branch `mos/v16-wrist-line`; differences in mm): `CREASE_SHARE`, how dark a line across the wrist must be against the
   darkest one, 0.65 -> 0.8. A palm line 12 nearer the fingers, 0.55-0.69 as dark, had won two rounds of three (length 12.7 short, and `combineRounds`
   then left out the right round). In 150 rounds of 53 scans of two hands: 4 wrong rounds -> 0, the other 145 with a crease unmoved; six scans dimmed to

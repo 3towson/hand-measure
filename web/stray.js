@@ -242,6 +242,7 @@ async function run(file) {
   }
   if (!results.length) throw new Error('วัดไม่ได้ (' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') + ')');
   const sum = summarize(results, up), shape = fingerShape(results, sum);
+  middleSpots(sum, shape);
   renderTable(sum);
   renderShape(shape);
   drawBest(results[0], W, H);

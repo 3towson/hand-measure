@@ -148,7 +148,8 @@ async function scanFromFrames(man, file) {
   const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(usedFrames, up), shape = fingerShape(usedFrames, sum);
   // the same person's side recording, kept by the app: measured finger thickness instead of the estimate
   const side = window.webkit && window.webkit.messageHandlers ? await fetch('thickness.json').then(r => r.json()).catch(() => null) : null;
-  applySide(sum, side);
+  middleSpots(sum, shape);
+  applySide(sum, side, shape);
   renderTable(sum);
   renderShape(shape);
   drawBest(results[0], W, H);

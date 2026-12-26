@@ -35,8 +35,14 @@ const SIDE_PRINT = 9.5;                                               // mm: the
 // Thickness over width near the fingertip (7.5-17.5 mm from it): a pose that shows the nail gives the finger's width, so
 // both are the same size. One hand so far: right poses 0.85-0.89 (little finger 0.92-0.97), wrong ones 0.92-1.02 (1.08-1.17).
 // Between SIDE_MAYBE and SIDE_NAIL the fist decides: standing on its edge it was 59-72 mm high, lying 49-53. The thumb is
-// nearly as thick as it is wide and lies on the fist, where LiDAR is good.
+// nearly as thick as it is wide and lies on the fist, where LiDAR is good. A second hand (2026-12-26) has round thumbs, 1.05-1.10 beside a long
+// nail and 1.0 behind it, and had 17 right takes refused: a round thumb and one seen from its side cannot be told apart by size. So up to
+// SIDE_ROUND the first take is refused with a request to look at the nail, and the next one is believed.
 const SIDE_NAIL = {index: 0.95, middle: 0.95, ring: 0.95, little: 0.985, thumb: 0.97}, SIDE_MAYBE = 0.91;
+const SIDE_ROUND = 1.12;
+// On the flat hand the thumb's thickness is seen free of the web up to about here (mm from its tip); behind it a thumb goes on as thick for its
+// width as at the last three spots before.
+const SIDE_WEB = 32.5;
 const SIDE_TIP = [1, 2, 3, 4, 5];                                     // the spots of SIDE_AT where the two are compared
 // Of the flat hand's tracked points the knuckles and joints are needed; Vision gives one it does not see as [0, 0, 0], and
 // a knuckle in the picture's corner made the hand several times too wide. The app asks as much of a scan's points. (On the
@@ -457,6 +463,7 @@ function judgeSidePose(pose, frames, flatOf, span) {
     const side = shows(f, 'thickness'), r = SIDE_TIP.filter(k => g.w[k] != null && flat[k] != null).map(k => side ? g.w[k] / flat[k] : flat[k] / g.w[k]);
     g.ratio = r.length ? median(r) : null;
     if (g.ratio == null) return `เทียบปลาย${name}กับภาพมือแบนไม่ได้ · ถ่ายใหม่ให้เห็นปลายนิ้วชัด`;
+    if (f === 'thumb' && !side && g.ratio > SIDE_NAIL.thumb && g.ratio <= SIDE_ROUND) return frames[0].take > 0 ? '' : 'นิ้วโป้งดูกลมหรือหันข้าง · ดูให้แน่ว่าเห็นเล็บเต็ม แล้วกดถ่ายอีกครั้ง ครั้งหน้าแอปจะรับ';
     if (!(g.ratio <= SIDE_NAIL[f]) || (side && f !== 'little' && g.ratio > SIDE_MAYBE && fist != null && fist < SIDE_LYING))
       return side ? `${name}: เห็นเล็บเต็ม ไม่ใช่ด้านข้าง · ตั้งมือบนสันมือ หมุนจนเล็บหันไปทาง${fan ? 'ขอบบนจอ' : 'ขวา'}` : `${name}: เห็นด้านข้าง ท่านี้ต้องเห็นเล็บเต็ม · หมุนมือจนเล็บหันเข้าหากล้อง`;
     return '';
@@ -473,15 +480,15 @@ function sideAt(profile, s, past) {
   return profile[i] == null || profile[i + 1] == null ? null : profile[i] + (profile[i + 1] - profile[i]) * (x - i);
 }
 // A thumb is widest at its joint and narrower behind it; where its outline gets wider again it has run on into the web or the ball of
-// the thumb. The spots from there on are dropped (in place); the thumb is even before them, so its base takes the last size.
+// the thumb. The spots from there on are dropped (in place).
 function thumbEnd(profile) {
   if (!profile) return;
   let most = 0, least = Infinity;                                     // the joint, and the narrowest since
   for (let k = 0; k < profile.length; k++) {
     const x = profile[k];
     if (x == null || SIDE_AT[k] < 15) continue;
-    if (most - least > 0.4 && x > least + 0.7) { profile.fill(null, k); return; }
-    if (x > most) { most = x; least = x; } else least = Math.min(least, x);
+    if (most - least > 0.4) { if (x > least + 0.7) { profile.fill(null, k); return; } least = Math.min(least, x); }
+    else if (x > most) { most = x; least = x; } else least = Math.min(least, x);
   }
 }
 // ------------------------------------------------------------------ the back of the hand
@@ -589,19 +596,19 @@ function summarizeSide(frames) {
   for (const [f, view] of Object.entries(SIDE_VIEWS)) {
     const seen = poses => all.filter(g => poses.includes(g.pose) && g.fine.includes(f)).map(g => g.got[f].w), out = {};
     for (const dim of ['width', 'thickness']) out[dim] = merge(seen(view[dim]));
-    if (f === 'thumb') for (const dim of ['width', 'thickness']) thumbEnd(out[dim]);
+    if (f === 'thumb') { thumbEnd(out.width); if (out.thickness) out.thickness.forEach((_, k) => { if (SIDE_AT[k] > SIDE_WEB) out.thickness[k] = null; }); }
     const got = seen(view.thickness);
     out.sets = got.length;
     out.spread = got.length > 1 ? Math.max(0, ...SIDE_AT.map((_, k) => got.every(p => p[k] != null) ? Math.max(...got.map(p => p[k])) - Math.min(...got.map(p => p[k])) : 0)) : null;
     const both = SIDE_AT.map((_, k) => k).filter(k => SIDE_AT[k] >= 15 && out.width && out.thickness && out.width[k] != null && out.thickness[k] != null).slice(-3);
     out.ratio = both.length === 3 ? mean(both.map(k => out.thickness[k] / out.width[k])) : null;
     const late = SIDE_AT.map((_, k) => k).filter(k => both.length === 3 && SIDE_AT[k] >= SIDE_AT[both[2]] - 20 && k <= both[2] && out.width[k] != null && out.thickness[k] != null);
-    const trend = both.length === 3 && SIDE_AT[both[2]] >= 40 ? fitLine(late.map(k => SIDE_AT[k]), late.map(k => out.thickness[k] / out.width[k])) : null;
+    const trend = f !== 'thumb' && both.length === 3 && SIDE_AT[both[2]] >= 40 ? fitLine(late.map(k => SIDE_AT[k]), late.map(k => out.thickness[k] / out.width[k])) : null;
     const ratioAt = s => trend ? Math.max(out.ratio, Math.min(1.1, trend[0] + trend[1] * s)) : out.ratio;
     for (const spot of ['base', 'mid']) {
       const own = withFinger(f), at = own.length && own[0].got[f].spots[spot] != null ? mean(own.map(g => g.got[f].spots[spot])) : null;
       if (at == null) continue;
-      const width = sideAt(out.width, at, 8), t = sideAt(out.thickness, at, f === 'thumb' ? 12 : 2.5), est = t == null && width != null && out.ratio != null;
+      const width = sideAt(out.width, at, 8), t = sideAt(out.thickness, at, 2.5), est = t == null && width != null && out.ratio != null;
       out[spot] = {at, width, thickness: est ? width * ratioAt(at) : t, est};
     }
     fingers[f] = out;
@@ -615,16 +622,19 @@ function summarizeSide(frames) {
 }
 // Puts the thickness measured from the side into a scan's summary, in place of the one estimated from the width, with the
 // circumference of the ellipse the two make. side: summarizeSide's result for the same hand, or null (nothing changes).
-function applySide(sum, side) {
+function applySide(sum, side, shape) {
   if (!side || !side.fingers) return sum;
   for (const [f, s] of Object.entries(side.fingers)) {
     const put = (key, x, how) => { const d = (s.spread || 0) / 2; sum[key] = {median: x, p25: x - d, p75: x + d, n: s.sets, how}; };
     // a scan's thumb lies on its side, so its width there is really the thickness: only the side recording has both
     if (f === 'thumb' && s.base && s.base.width != null) put('thumb_width', s.base.width, 'วัดจากภาพที่เห็นเล็บนิ้วโป้ง');
     for (const [spot, wide, key] of [['base', '_width', '_thickness'], ['mid', '_width2', '_thickness2']]) {
-      const at = s[spot], w = sum[f + wide];
+      const w = sum[f + wide], own = shape && shape[f] && shape[f].middle;
+      let at = s[spot];
+      // the middle segment at the same place as its width (middleSpots). The outline here ends with the nail, the shape's distances with the flesh
+      if (spot === 'mid' && at && own) { const d = own + (shape[f].nail || 0), t = sideAt(s.thickness, d, 2.5); at = {at: d, width: w && w.median, thickness: t, est: t == null}; }
       if (at && at.thickness != null && !at.est) put(f + key, at.thickness, 'วัดจากภาพด้านข้าง');
-      else if (at && s.ratio != null && w) put(f + key, (at.est ? at.thickness / at.width : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้');
+      else if (at && s.ratio != null && w) put(f + key, (at.est && at.thickness != null ? at.thickness / at.width : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้');
     }
     const w = f === 'thumb' && !(s.base && s.base.width != null) ? null : sum[f + '_width'], t = sum[f + '_thickness'];
     if (w && t && t.how) put(f + '_circ', ramanujan(w.median / 2, t.median / 2), 'คิดจากความกว้างกับความหนาที่วัดจากด้านข้าง');

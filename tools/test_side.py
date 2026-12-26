@@ -328,7 +328,7 @@ def simulated():
                 check('   the flat hand taken from a scan gives the same', all(p['ok'] for p in again_['poses']) and abs(max(furthest(again_, HANDS[name]).values()) - max(most.values())) < 0.05)
         files, _ = lying.result()
         pg = e.page(files); side = side_of(e.run(pg)); pg.close()
-        check('the thumb laid on its side: refused', not pose(side, 'print')['ok'] and 'ด้านข้าง' in pose(side, 'print')['why'], pose(side, 'print')['why'])
+        check('the thumb laid on its side: refused at the first take', not pose(side, 'print')['ok'] and 'หันข้าง' in pose(side, 'print')['why'], pose(side, 'print')['why'])
 
         # version 14 took it as lying on the table: up to 20% too wide on the first real takes
         files, _ = raised.result()
@@ -357,7 +357,7 @@ def simulated():
 
         files, _ = faults.result()
         pg = e.page(files); side = side_of(e.run(pg)); pg.close()
-        for name, what, word in (('index', 'turned 75°, nearly the nail', 'เล็บ'), ('fan', 'the fingers move', 'ขยับ'), ('thumb', 'the thumb from its side', 'ด้านข้าง')):
+        for name, what, word in (('index', 'turned 75°, nearly the nail', 'เล็บ'), ('fan', 'the fingers move', 'ขยับ'), ('thumb', 'the thumb from its side', 'หันข้าง')):
             p = pose(side, name)
             check(f'{what}: refused', not p['ok'] and word in p['why'], p['why'] if word not in p['why'] else '')
         off = [v - float(thickness('middle', at, HANDS['middle'])) for at, v in zip(side['at'], side['fingers']['middle']['thickness'] or []) if v is not None and at < 70]
@@ -434,6 +434,15 @@ def simulated():
         check('flat hand, thumb not seen: accepted for the other four fingers', r['gone']['ok'] and r['gone']['fine'] == FINGERS[:4], r['gone'])
         check('flat hand, index finger unsteady: refused', not r['index']['ok'], r['index'])
 
+        # round thumbs (2026-12-26: 17 right takes refused): as wide as thick looks like a thumb seen from its side, so the second take is believed
+        pg = e.page({})
+        r = pg.evaluate("""() => { const w = mm => SIDE_AT.map((_, k) => k < 16 ? mm : null), j = (mm, take) => { const p = judgeSidePose('print', [0, 1, 2].map(() => ({take, fist: 60, seen: 1, views: {thumb: {w: w(mm), lines: []}}})), f => w(18), 61); return [p.ok, (p.why || '').slice(0, 30)]; };
+          const cut = v => { thumbEnd(v); return v.filter(x => x != null).length; }, up = [12, 14, 15, 16, 17, 18, 19, 20.2, 20.2, 19.8, 19.6, 19.6, 19.7, 20.25, 21.4, 22.8];
+          return {flat: j(19.5, 0), round0: j(17.2, 0), round1: j(17.2, 1), wrong: j(14, 3), web: cut([...up]), even: cut([12, 14, 16, 17, 18, 18.2, 18.4, 18.6, 18.9, 19.2, 19.6, 20, 20.4])}; }""")
+        pg.close()
+        check('a round thumb: asked for once more, then believed; far too narrow: refused', r['flat'][0] and not r['round0'][0] and r['round1'][0] and not r['wrong'][0], r)
+        check('the thumb ends where it joins the web, also when that starts slowly', r['web'] == 14 and r['even'] == 13, r)
+
         # the back of the hand: joints for the 3D hand
         pg = e.page({})
         r = pg.evaluate("""() => { const F = ['index', 'middle', 'ring', 'little'], frame = (by, no) => ({back: {knuckles: Object.fromEntries(F.map((f, i) => [f, {side: 24 - 19 * i + by, behind: 5 * i, high: 26}])),
@@ -457,6 +466,11 @@ def simulated():
               abs(v['index_thickness'] - t) < 1.5 and v['index_thickness2'] < 18 and np.pi * min(v['index_thickness'], 18.6) < v['index_circ'] < np.pi * max(v['index_thickness'], 18.6), v)
         shape = r['shape']['index']
         check('in the 3D hand\'s shape: thickness next to the widths, the rest kept', shape['length'] == 75 and shape['widths'] == [[5, 13]] and shape['thickness'][0][0] == 5 and .7 < shape['ratio'] < 1.2 and r['shape']['thumb']['widths'])
+        # the middle segment at the place the creases give: with the width there, and a long nail added to the way from the tip
+        r = pg.evaluate("""side => { const v = x => ({median: x, p25: x - .5, p75: x + .5, n: 9}), sum = {index_width2: v(18)}, shape = {index: {middle: 31, nail: 0, widths: [[25, 16], [30, 17], [35, 18]]}, ring: {middle: null, widths: []}};
+          middleSpots(sum, shape); const w = sum.index_width2, a = applySide({...sum}, side, shape).index_thickness2.median, b = applySide({...sum}, side, {index: {...shape.index, nail: 4}}).index_thickness2.median;
+          return {w, a, b, at31: sideAt(side.fingers.index.thickness, 31, 0), at35: sideAt(side.fingers.index.thickness, 35, 0), ring: sum.ring_width2 === undefined}; }""", good)
+        check('the middle segment is measured between the creases, a long nail counted', abs(r['w']['median'] - 17.2) < 1e-6 and abs(r['w']['p75'] - 17.7) < 1e-6 and r['a'] == r['at31'] and r['b'] == r['at35'] and r['ring'], r)
         r = pg.evaluate(put, [good, False])['sum']
         check('thumb pose left out: no circumference from its thickness alone', 'thumb_circ' not in r and r['thumb_width']['median'] == 17)
         pg.close()
