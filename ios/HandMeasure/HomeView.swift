@@ -5,6 +5,7 @@ struct HomeView: View {
     @AppStorage("palmUp") private var palmUp = true
     @State private var showScan = false
     @State private var scans: [URL] = []
+    @AppStorage(SteadyLight.key) private var steadyLight = true
     @AppStorage("person") private var person = ""          // whose hand the next scan shows (ScanModel.finish saves it)
     @State private var known: [String] = []
     private let supported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
@@ -44,6 +45,9 @@ struct HomeView: View {
                 .font(.subheadline)
 
                 Section("ทดลอง") {
+                    Toggle(isOn: $steadyLight) {
+                        Label("ลดภาพกระพริบจากหลอดไฟ", systemImage: "lightbulb")
+                    }
                     NavigationLink {
                         FrontDepthView()
                     } label: {

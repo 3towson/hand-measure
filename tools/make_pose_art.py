@@ -57,6 +57,17 @@ PICTURES = {
 <path d="M120 420 C104 372 96 330 98 286 L94 118 C92 78 104 54 122 54 C142 54 154 78 154 118 L158 236 C170 286 168 340 172 420 Z" {SHAPE}/>
 <path d="M106 104 C104 76 112 66 123 66 C134 66 142 76 141 104 C137 114 110 114 106 104 Z" fill="{NAIL}" stroke="{LINE}" stroke-width="3"/>
 <path d="M107 166 q17 8 36 0 M106 178 q18 8 38 0" {FOLD}/>''',
+    # the flat hand from its back: thumb on the left, nails and the folds over the joints
+    'back': f'''<g transform="translate(340 0) scale(-1 1)">
+<rect x="66" y="112" width="34" height="150" rx="17" transform="rotate(-12 83 262)" {SHAPE}/><rect x="102" y="66" width="37" height="190" rx="18" transform="rotate(-3 120 256)" {SHAPE}/>
+<rect x="142" y="46" width="38" height="210" rx="19" {SHAPE}/><rect x="184" y="68" width="37" height="190" rx="18" transform="rotate(5 202 256)" {SHAPE}/>
+<rect x="206" y="222" width="42" height="124" rx="21" transform="rotate(40 227 330)" {SHAPE}/>
+<path d="M78 240 C96 226 200 226 218 240 C230 280 226 330 204 366 L200 420 L108 420 L102 366 C80 330 72 280 78 240 Z" fill="{SKIN}"/>
+<path d="M78 244 C72 280 80 330 102 366 L108 420 M200 420 L204 366 C214 350 220 336 224 322" fill="none" stroke="{LINE}" stroke-width="5" stroke-linecap="round"/>
+<g fill="{NAIL}" stroke="{LINE}" stroke-width="3"><rect x="74" y="118" width="18" height="24" rx="8" transform="rotate(-12 83 262)"/><rect x="111" y="73" width="20" height="27" rx="9" transform="rotate(-3 120 256)"/>
+<rect x="151" y="53" width="20" height="28" rx="9"/><rect x="193" y="75" width="20" height="27" rx="9" transform="rotate(5 202 256)"/><rect x="216" y="228" width="22" height="26" rx="9" transform="rotate(40 227 330)"/></g>
+<path d="M60 188 q12 5 24 0 M60 196 q12 5 24 0 M105 158 q14 6 28 0 M105 167 q14 6 28 0 M147 146 q14 6 28 0 M147 155 q14 6 28 0 M196 160 q14 6 28 0 M195 169 q14 6 28 0" {FOLD}/>
+<path d="M88 262 q10 -10 20 0 M116 250 q12 -10 24 0 M150 246 q12 -10 24 0 M186 252 q12 -10 22 2" {FOLD}/></g>''',
     'flat': f'''
 <rect x="66" y="112" width="34" height="150" rx="17" transform="rotate(-12 83 262)" {SHAPE}/><rect x="102" y="66" width="37" height="190" rx="18" transform="rotate(-3 120 256)" {SHAPE}/>
 <rect x="142" y="46" width="38" height="210" rx="19" {SHAPE}/><rect x="184" y="68" width="37" height="190" rx="18" transform="rotate(5 202 256)" {SHAPE}/>

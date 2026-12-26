@@ -3019,15 +3019,16 @@ function sideAt(profile, s, past) {
   const x = (s - SIDE_AT[0]) / (SIDE_AT[1] - SIDE_AT[0]), i = Math.floor(x);
   return profile[i] == null || profile[i + 1] == null ? null : profile[i] + (profile[i + 1] - profile[i]) * (x - i);
 }
-// A thumb's outline runs on into the web and the ball of the thumb: past its second half it gets wider again. The spots from there on
-// are dropped (in place); between the joint and the web the thumb is even, so its base takes the last size before them.
+// A thumb is widest at its joint and narrower behind it; where its outline gets wider again it has run on into the web or the ball of
+// the thumb. The spots from there on are dropped (in place); the thumb is even before them, so its base takes the last size.
 function thumbEnd(profile) {
   if (!profile) return;
-  let least = Infinity;
+  let most = 0, least = Infinity;                                     // the joint, and the narrowest since
   for (let k = 0; k < profile.length; k++) {
-    if (profile[k] == null || SIDE_AT[k] < 25) continue;
-    least = Math.min(least, profile[k]);
-    if (profile[k] > least + 0.7) { profile.fill(null, k); return; }
+    const x = profile[k];
+    if (x == null || SIDE_AT[k] < 15) continue;
+    if (most - least > 0.4 && x > least + 0.7) { profile.fill(null, k); return; }
+    if (x > most) { most = x; least = x; } else least = Math.min(least, x);
   }
 }
 // ------------------------------------------------------------------ the back of the hand

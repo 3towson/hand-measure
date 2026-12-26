@@ -145,6 +145,12 @@ struct ScanView: View {
                 .font(.headline)
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
+            if model.tableLikeSkin && (!model.scanning || model.betweenRounds) {
+                Text("โต๊ะสีใกล้สีมือ ความกว้างมืออาจเกินจริง และจะวัดความอ้วนนิ้วไม่ได้ ปูกระดาษขาวหรือแผ่นสีเข้มรองมือก่อน")
+                    .font(.subheadline)
+                    .foregroundStyle(.yellow)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 6) {
                 Text(String(format: "เอียง %.0f°", model.tilt))
                 Text("·")

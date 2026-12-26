@@ -50,6 +50,11 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     /// owner's scans the crease was found in 4 of 23 frames at 138 and in most frames from 154 up.
     static let minBrightness = 150.0
     private var brightness: Double? = nil
+    /// The table has nearly the hand's own colour: hand width comes out 1-1.6 mm too large and the fingers cannot be measured from the
+    /// side (2026-12-25). A warning only: hand length holds up.
+    @Published private(set) var tableLikeSkin = false
+    private var gaps: [Double] = []                // the last looks at how far the two colours are apart
+    private let light = SteadyLight()
     private let tick = UIImpactFeedbackGenerator(style: .light)   // a light tap for every saved frame
     private var busy = false
     private var lastTime: TimeInterval = 0
@@ -89,6 +94,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     func pause() {
+        light.stop()
         setTorch(false)
         session.pause()
     }
@@ -187,6 +193,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         guard !busy, t - lastTime >= 0.12, viewportSize.width > 0 else { return }
         busy = true
         lastTime = t
+        light.look(at: t, saving: scanning && !betweenRounds)
         let image = frame.capturedImage
         let W = CGFloat(CVPixelBufferGetWidth(image)), H = CGFloat(CVPixelBufferGetHeight(image))
         let display = frame.displayTransform(for: .portrait, viewportSize: viewportSize)
@@ -194,10 +201,12 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         visionQueue.async { [weak self] in
             let hand = ScanModel.detectHand(image, W, H)
             let edge: [CGPoint]? = wantEdge ? hand.flatMap({ ScanModel.handEdge(image, W, H, $0) }) : nil
-            let light = hand.flatMap { ScanModel.palmBrightness(image, $0) }
+            let shine = hand.flatMap { ScanModel.palmBrightness(image, $0) }
+            let gap = hand.flatMap { ScanModel.tableGap(image, $0) }
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                self.brightness = light
+                self.brightness = shine
+                self.note(gap)
                 self.handle(frame: frame, hand: hand, edge: edge, triedEdge: wantEdge && hand != nil, W: W, H: H, display: display)
                 self.busy = false
             }
@@ -360,6 +369,62 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             for x in stride(from: max(0, px - 40), to: min(w, px + 40), by: 4) { sum += Int(luma[y * bpr + x]); n += 1 }
         }
         return n > 0 ? Double(sum) / Double(n) : nil
+    }
+
+    /// How far (Lab) the table beyond the four fingertips is from the colour of the fingers. On the scans so far 11-16 on the table that
+    /// did not work and 22 or more on the others (the engine page looks more closely: colourGap in web/measure.js).
+    private static let nearSkin = 19.0
+    static func tableGap(_ buffer: CVPixelBuffer, _ hand: [CGPoint]) -> Double? {
+        guard hand.count == 21, CVPixelBufferGetPlaneCount(buffer) >= 2 else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let yBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0), let cBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 1) else { return nil }
+        let w = CVPixelBufferGetWidthOfPlane(buffer, 0), h = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        let yRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0), cRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+        let luma = yBase.assumingMemoryBound(to: UInt8.self), chroma = cBase.assumingMemoryBound(to: UInt8.self)
+        /// The colour of a patch about 13 pixels wide, as Lab.
+        func lab(_ p: CGPoint) -> [Double]? {
+            let px = Int(p.x), py = Int(p.y)
+            guard px > 8, py > 8, px < w - 9, py < h - 9 else { return nil }
+            var y = 0.0, cb = 0.0, cr = 0.0, n = 0.0
+            for j in stride(from: py - 6, through: py + 6, by: 2) {
+                for i in stride(from: px - 6, through: px + 6, by: 2) {
+                    let c = (j / 2) * cRow + (i / 2) * 2
+                    y += Double(luma[j * yRow + i])
+                    cb += Double(chroma[c]) - 128
+                    cr += Double(chroma[c + 1]) - 128
+                    n += 1
+                }
+            }
+            y /= n; cb /= n; cr /= n
+            func linear(_ v: Double) -> Double {
+                let x = min(1, max(0, v / 255))
+                return x > 0.04045 ? pow((x + 0.055) / 1.055, 2.4) : x / 12.92
+            }
+            let r = linear(y + 1.402 * cr), g = linear(y - 0.3441 * cb - 0.7141 * cr), b = linear(y + 1.772 * cb)
+            func f(_ t: Double) -> Double { t > 0.008856 ? cbrt(t) : 7.787 * t + 16.0 / 116 }
+            let fx = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505), fy = f(0.2126 * r + 0.7152 * g + 0.0722 * b)
+            let fz = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089)
+            return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)]
+        }
+        func middle(_ v: [[Double]]) -> [Double]? {
+            guard v.count >= 3 else { return nil }
+            return (0..<3).map { k in v.map { $0[k] }.sorted()[v.count / 2] }
+        }
+        let fingers = [6, 10, 14, 18].compactMap { i in lab(CGPoint(x: (hand[i].x + hand[i + 1].x) / 2, y: (hand[i].y + hand[i + 1].y) / 2)) }
+        let table = [8, 12, 16, 20].compactMap { i in
+            lab(CGPoint(x: hand[i].x + (hand[i].x - hand[i - 1].x) * 1.6, y: hand[i].y + (hand[i].y - hand[i - 1].y) * 1.6))
+        }
+        guard let a = middle(fingers), let b = middle(table) else { return nil }
+        return sqrt((0..<3).reduce(0.0) { $0 + (a[$1] - b[$1]) * (a[$1] - b[$1]) })
+    }
+
+    /// The middle of the last nine looks decides, so that one odd frame does not.
+    private func note(_ gap: Double?) {
+        guard let gap = gap else { return }
+        gaps = Array((gaps + [gap]).suffix(9))
+        let near = gaps.count >= 5 && gaps.sorted()[gaps.count / 2] < ScanModel.nearSkin
+        if near != tableLikeSkin { tableLikeSkin = near }
     }
 
     /// Calls body with a sampler of a one-channel mask (8-bit or 32-bit float) at normalised image coordinates and

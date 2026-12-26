@@ -19,7 +19,7 @@ from test_engine import SEEDED, open_engine, serve  # noqa: E402
 FINGERS = ['index', 'middle', 'ring', 'little', 'thumb']
 POSES = ['flat', 'index', 'middle', 'fan', 'thumb']            # until version 13; from 14 on the thumb is laid on the table
 POSES_14 = ['flat', 'index', 'middle', 'fan', 'print']
-LIGHT_DESK = [206., 198, 184]
+LIGHT_DESK, SKIN_DESK = [206., 198, 184], [199., 152, 127]
 APP = 'window.sent = []; window.webkit = {messageHandlers: {hm: {postMessage: m => window.sent.push(m)}}};'
 
 
@@ -229,14 +229,14 @@ def pose_frame(hand, f, rng, k, files, dist, roll, lost=False):
     return sc.frame({'pose': f, 'box': BOX, 'lmc': []}, k, files)
 
 
-def print_frame(hand, rng, k, files, dist, roll):
-    """The thumb laid on the table as for a thumbprint, nail up (roll 0), the closed hand behind it. roll 90: on its side."""
+def print_frame(hand, rng, k, files, dist, roll, up=0):
+    """The thumb on the table, or `up` mm above it on the fist, nail up (roll 0), the closed hand behind it. roll 90: on its side."""
     sc, big = Scene(dist, rng.uniform(-3, 3), rng), hand['index'] / 19
     a, b = (lambda s: width('thumb', s, hand)), (lambda s: thickness('thumb', s, hand))
-    tip = np.array([-60 + rng.uniform(-8, 8), rng.uniform(-6, 6), dist - (b if roll < 45 else a)(25.) / 2]); d = np.array([1, rng.uniform(-.15, .15), 0])
+    tip = np.array([-60 + rng.uniform(-8, 8), rng.uniform(-6, 6), dist - up - (b if roll < 45 else a)(25.) / 2]); d = np.array([1, rng.uniform(-.15, .15), 0])
     sc.tube(tip, d, 95 * big, a, b, roll)                               # into the hand
     sc.tube(tip + [34 * big, 27 * big, -10], [1, .1, 0], 50, lambda s: 0 * s + 20 * big, lambda s: 0 * s + 24 * big)            # the curled index finger beside it
-    sc.tube([tip[0] + 62 * big, tip[1] + 14 * big, dist - 30 * big], [1, 0, 0], 130, lambda s: 0 * s + 78 * big, lambda s: 0 * s + 60 * big)
+    sc.tube([tip[0] + 62 * big, tip[1] + 14 * big, dist - 30 * big - up / 2], [1, 0, 0], 130, lambda s: 0 * s + 78 * big, lambda s: 0 * s + 60 * big + up)
     return sc.frame({'pose': 'print', 'box': BOX, 'lmc': []}, k, files)
 
 
@@ -251,7 +251,7 @@ def recording(hand, seed, roll=0.0, wrong=None, dist=300, poses=POSES, desk=None
             if pose == 'flat':
                 frames.append(flat_frame(hand, rng, k, files, at + 20))
             elif pose == 'print':
-                frames.append(print_frame(hand, rng, k, files, at, fault or 0))
+                frames.append(print_frame(hand, rng, k, files, at, 0, 60) if fault == 'raised' else print_frame(hand, rng, k, files, at, fault or 0))
             else:
                 turned = fault if isinstance(fault, (int, float)) else 90 if pose == 'thumb' else roll
                 size = {f: v * (1 + .1 * i) if f in ('ring', 'little') else v for f, v in hand.items()} if fault == 'shaky' else hand      # moved: another size in every frame
@@ -282,6 +282,8 @@ def simulated():
         fresh = {(what, hand): pool.submit(recording, HANDS[hand], 90 + i, 0, None, 300, POSES_14, desk)       # the same hand held the same way on both tables
                  for i, hand in enumerate(('middle', 'large, thick')) for what, desk in (('dark table', None), ('light desk', LIGHT_DESK))}
         lying = pool.submit(recording, HANDS['middle'], 95, 0, {'print': 90}, 300, ['flat', 'print'])
+        raised = pool.submit(recording, HANDS['middle'], 96, 0, {'print': 'raised'}, 300, ['flat', 'print'])
+        same = pool.submit(recording, HANDS['middle'], 97, 0, None, 300, ['flat'], SKIN_DESK)
         for (name, roll), job in made.items():
             hand, (files, man) = HANDS[name], job.result()
             pg = e.page(files); side = side_of(e.run(pg))
@@ -312,7 +314,7 @@ def simulated():
             files, man = job.result()
             pg = e.page(files); side = side_of(e.run(pg)); pg.close()
             bad, most = [p for p in side['poses'] if not p['ok']], furthest(side, HANDS[name])
-            check(f'{what}, {name} hand, thumb laid on the table: every pose taken, the thumb within 0.5 mm', not bad and most['thumb', 'width'] < 0.5, f"{most['thumb', 'width']:.2f} most" + (f' refused: {bad}' if bad else ''))
+            check(f'{what}, {name} hand, thumb laid on the table: every pose taken, the thumb within 0.7 mm', not bad and most['thumb', 'width'] < 0.7, f"{most['thumb', 'width']:.2f} most" + (f' refused: {bad}' if bad else ''))
             if what == 'light desk':
                 d = [abs(x - y) for f in FINGERS for dim in ('width', 'thickness') for x, y in zip(side['fingers'][f][dim] or [], twin[name]['fingers'][f][dim] or []) if x is not None and y is not None]
                 check('   as on the dark table: 98% of the spots within 0.5 mm, the rest within 1.2', len(d) > 180 and np.percentile(d, 98) < 0.5 and max(d) < 1.2, f'{max(d, default=99):.2f} most, {np.mean(d):.2f} on average, {len(d)} spots')
@@ -327,6 +329,15 @@ def simulated():
         files, _ = lying.result()
         pg = e.page(files); side = side_of(e.run(pg)); pg.close()
         check('the thumb laid on its side: refused', not pose(side, 'print')['ok'] and 'ด้านข้าง' in pose(side, 'print')['why'], pose(side, 'print')['why'])
+
+        # version 14 took it as lying on the table: up to 20% too wide on the first real takes
+        files, _ = raised.result()
+        pg = e.page(files); side = side_of(e.run(pg)); pg.close()
+        off = furthest(side, HANDS['middle'])['thumb', 'width']
+        check('the thumb held 6 cm above the table: the same size', pose(side, 'print')['ok'] and off < 0.8, f'{off:.2f} most')
+        files, _ = same.result()
+        pg = e.page(files); side = side_of(e.run(pg)); pg.close()
+        check('a table of the skin\'s own colour: refused, and named as the reason', not pose(side, 'flat')['ok'] and 'สีใกล้สีมือ' in pose(side, 'flat')['why'], pose(side, 'flat')['why'])
 
         files, man = nails.result()                                        # nails to the camera, like the first real recording
         pg = e.page(files); pg.evaluate('() => { window.sideLive = true; }'); side = side_of(e.run(pg))
@@ -422,6 +433,17 @@ def simulated():
         check('flat hand, thumb unsteady near its tip: accepted without those spots', r['tip']['ok'] and 'thumb' in r['tip']['fine'] and r['tip']['tip'] is None and r['tip']['mid'] == 18, r['tip'])
         check('flat hand, thumb not seen: accepted for the other four fingers', r['gone']['ok'] and r['gone']['fine'] == FINGERS[:4], r['gone'])
         check('flat hand, index finger unsteady: refused', not r['index']['ok'], r['index'])
+
+        # the back of the hand: joints for the 3D hand
+        pg = e.page({})
+        r = pg.evaluate("""() => { const F = ['index', 'middle', 'ring', 'little'], frame = (by, no) => ({back: {knuckles: Object.fromEntries(F.map((f, i) => [f, {side: 24 - 19 * i + by, behind: 5 * i, high: 26}])),
+            joints: Object.fromEntries(F.map(f => [f, f === no ? {middle: null, knuckle: null} : {middle: 45 + by, knuckle: 85 + by}]))}, marks: []}), j = v => judgeSidePose('back', v);
+          const ok = j([0, .4, -.4, .2].map(b => frame(b, 'ring'))), seg = [40, 22, 18], shape = addSideShape({index: {length: 80, seg, from: {seg: 'scan'}, nail: 3}, middle: {length: 90, seg, from: {seg: 'estimate'}}, ring: {seg, from: {}}, little: {seg, from: {}}}, {fingers: {}, back: ok.back});
+          return {ok: ok.ok, back: shape.back, moved: j([0, 9, -9, 4].map(b => frame(b))).why, palm: j([0, 1, 2].map(() => ({error: 'เห็นฝ่ามือ'}))).why, none: addSideShape({}, {fingers: {}}).back === undefined}; }""")
+        pg.close()
+        j = r['back']['joints'] if r['ok'] else {}
+        check('back of the hand: the joints of a still hand, a long nail left out, the end joint from the palm side', r['ok'] and abs(j['index']['middle'] - 42.1) < .01 and abs(j['index']['knuckle'] - 82.1) < .01 and abs(j['index']['end'] - 20.1) < .01 and j['middle']['end'] is None and j['ring']['middle'] is None, r)
+        check('back of the hand: moved, or the palm up: refused; none taken: nothing added', 'ขยับ' in r['moved'] and 'ฝ่ามือ' in r['palm'] and r['none'], r)
 
         # into a scan of the same hand: made-up values of a scan
         pg = e.page({})

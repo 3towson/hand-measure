@@ -11,8 +11,9 @@ import AVFoundation
 /// pose, which nobody noticed until it was on a computer. So the engine page (web/side.js) measures each pose right after
 /// it is taken, and a pose that shows the nail instead of the side is refused at once.
 /// Ring and little finger share one pose, bent at the knuckles ("fan"): held straight with the others curled, as in version 9,
-/// most people cannot stretch the ring finger, and the hand hides both. The thumb lies on the table, nail up ("print", from
-/// version 14; stretched out from the fist it leaned up to 30 degrees and only its end was seen).
+/// most people cannot stretch the ring finger, and the hand hides both. The thumb shows its nail, level with the table ("print", from
+/// version 14; it may lie on it or not). The back of the hand ("back", from version 15) gives no thickness but the places of the
+/// joints, for the 3D hand.
 /// The flat hand the other poses are compared with comes from the person's scan; it is asked for only when that is no use.
 /// Frames (JPEG, LiDAR depth, camera, hand points where Vision finds them) go to Documents/SideScans/<date>/ with
 /// person.txt, as for a scan, and side.json, the result. Two sets of every pose, to see whether the values repeat.
@@ -22,7 +23,7 @@ struct SidePose {
     let picture: String    // Poses/pose-<picture>.png, drawn by tools/make_pose_art.py
     let hint: String
     let spoken: String
-    var wide: Bool { key == "flat" || key == "fan" }      // the whole hand goes into the frame, not one finger
+    var wide: Bool { ["flat", "fan", "back"].contains(key) }      // the whole hand goes into the frame, not one finger
 }
 
 final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
@@ -36,12 +37,14 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
         SidePose(key: "fan", title: "นิ้วนางกับก้อย", picture: "fan",
                  hint: "มือตั้งเหมือนเดิม ชี้กับกลางเหยียดตรงชิดกัน พับนิ้วนางลงครึ่งทาง พับนิ้วก้อยจนเกือบเป็นมุมฉากไปทางซ้าย กางให้ห่างกัน นิ้วโป้งเก็บลงมาทางข้อมือ", spoken: "ชี้กับกลางเหยียดตรง พับนิ้วนางครึ่งทาง พับนิ้วก้อยไปทางซ้าย"),
         SidePose(key: "print", title: "นิ้วโป้ง", picture: "print",
-                 hint: "คว่ำกำปั้นลง วางนิ้วโป้งราบบนโต๊ะเบา ๆ เหมือนปั๊มลายนิ้วมือ ชี้ไปทางขอบบนจอ ยื่นให้พ้นนิ้วอื่น ต้องเห็นเล็บเต็ม", spoken: "คว่ำกำปั้น วางนิ้วโป้งราบบนโต๊ะ เหมือนปั๊มลายนิ้วมือ"),
+                 hint: "กำมือ ยื่นนิ้วโป้งไปทางขอบบนจอให้พ้นนิ้วอื่น ขนานกับโต๊ะ จะวางแตะโต๊ะหรือยกไว้ก็ได้ ต้องเห็นเล็บเต็ม", spoken: "กำมือ ยื่นนิ้วโป้งไปข้างหน้า ให้เห็นเล็บเต็ม"),
+        SidePose(key: "back", title: "หลังมือ", picture: "back",
+                 hint: "คว่ำมือขวาวางราบบนโต๊ะ นิ้วเหยียดตรง ห่างกันนิดเดียว ปลายนิ้วชี้ไปทางขอบบนจอ ให้ทั้งมืออยู่ในกรอบ (ใช้หาข้อนิ้วของมือ 3D)", spoken: "คว่ำมือวางราบบนโต๊ะ นิ้วเหยียดตรง"),
     ]
     static let names = [(key: "index", name: "นิ้วชี้"), (key: "middle", name: "นิ้วกลาง"), (key: "ring", name: "นิ้วนาง"), (key: "little", name: "นิ้วก้อย"), (key: "thumb", name: "นิ้วโป้ง")]
     static let sets = 2
     static let perPose = 6                          // frames of one pose
-    /// The poses to take, in order. One flat hand is enough for both sets; none is asked for when the scan's will do.
+    /// The poses to take, in order. The flat hand and its back are taken once; no flat hand is asked for when the scan's will do.
     struct Step {
         let pose: Int                               // in poses
         let set: Int
@@ -49,7 +52,11 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
     static func plan(flat: Bool) -> [Step] {
         var out: [Step] = []
         for set in 1...sets {
-            for i in poses.indices where poses[i].key != "flat" || (flat && set == 1) { out.append(Step(pose: i, set: set)) }
+            for i in poses.indices {
+                let once = poses[i].key == "flat" || poses[i].key == "back"
+                if (once && set > 1) || (poses[i].key == "flat" && !flat) { continue }
+                out.append(Step(pose: i, set: set))
+            }
         }
         return out
     }
@@ -92,6 +99,7 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
     private var busy = false
     private var lastTime: TimeInterval = 0
     private var captureFrom = Date.distantPast
+    private let light = SteadyLight()
     private let visionQueue = DispatchQueue(label: "side.vision", qos: .userInitiated)
     private let speech = AVSpeechSynthesizer()
     private let tick = UIImpactFeedbackGenerator(style: .light)
@@ -132,6 +140,7 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
     /// Leaving the screen: what was recorded is kept, an empty folder is not.
     func close() {
         closed = true
+        light.stop()
         setTorch(false)
         session.pause()
         speech.stopSpeaking(at: .immediate)
@@ -312,6 +321,7 @@ final class FingerSideModel: NSObject, ObservableObject, ARSessionDelegate {
         let t = frame.timestamp
         guard !busy, t - lastTime >= 0.1 else { return }
         lastTime = t
+        light.look(at: t, saving: phase == .capturing)
         let d = FingerSideModel.centreDistance(frame)
         distance = d
         guard phase == .capturing, Date() >= captureFrom, viewportSize.width > 0 else { return }
@@ -580,7 +590,7 @@ struct FingerSideView: View {
                 Label("โต๊ะสีอะไรก็ได้ที่ต่างจากสีมือชัด ๆ (สีเข้มแม่นที่สุด) แสงสว่าง ถือมือถือด้วยมือซ้ายเหนือมือขวาราว 30 ซม. ให้ขนานโต๊ะ", systemImage: "1.circle")
                 Label("ทำตามท่าที่แอปบอก ให้ปลายนิ้วชี้ไปทางขอบบนจอ และนิ้วอยู่ในกรอบ", systemImage: "2.circle")
                 Label("กดปุ่มถ่ายแล้วค้างไว้ราว 2 วินาที แอปจะตรวจทันที ถ้าท่าไม่ถูกจะให้ถ่ายใหม่", systemImage: "3.circle")
-                Label("มี \(FingerSideModel.poses.count - 1) ท่า ทำ \(FingerSideModel.sets) รอบ เพื่อดูว่าได้ค่าเดิมไหม ท่ามือแบนใช้ภาพจากสแกนล่าสุดของคนเดียวกัน", systemImage: "4.circle")
+                Label("รอบแรก \(FingerSideModel.poses.count - 1) ท่า รอบสอง \(FingerSideModel.poses.count - 2) ท่า เพื่อดูว่าได้ค่าเดิมไหม ท่ามือแบนใช้ภาพจากสแกนล่าสุดของคนเดียวกัน", systemImage: "4.circle")
             } header: {
                 Text("วัดความอ้วนนิ้ว")
             } footer: {

@@ -27,17 +27,27 @@ enum ScanStore {
     }
 
     /// The finger thickness kept for a person: side.json (written by the engine page) of the side recording with the most
-    /// fingers measured, the newest of them when several have as many.
+    /// fingers measured, the newest of them when several have as many. The joints seen on the back of the hand are taken from the
+    /// newest recording that has them, if that one has none.
     static func side(of person: String) -> Data? {
         guard !person.isEmpty else { return nil }
         var best: Data?
         var most = 0
+        var back: Any?
         for dir in list(in: sideRoot) where People.name(of: dir) == person {
-            guard let (data, side) = sideResult(dir), side.measured.count > most else { continue }
+            guard let (data, side) = sideResult(dir) else { continue }
+            if back == nil { back = object(data)?["back"] }
+            guard side.measured.count > most else { continue }
             best = data
             most = side.measured.count
         }
-        return best
+        guard let data = best, let joints = back, var all = object(data), all["back"] == nil else { return best }
+        all["back"] = joints
+        return (try? JSONSerialization.data(withJSONObject: all)) ?? best
+    }
+
+    private static func object(_ data: Data) -> [String: Any]? {
+        (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
     /// One frame of a scan that stands in for the flat hand of a side recording (FingerSideModel): the set and take it goes into.
@@ -216,7 +226,7 @@ final class ScanWriter {
         let look: [Double] = [Double(-tr.columns.2.x), Double(-tr.columns.2.y), Double(-tr.columns.2.z)]
         let lm: [[Double]] = hand.map { [Double($0.x), Double($0.y)] }
         let pose: [Double] = [tr.columns.0, tr.columns.1, tr.columns.2, tr.columns.3].flatMap { [Double($0.x), Double($0.y), Double($0.z), Double($0.w)] }
-        let t = frame.timestamp
+        let t = frame.timestamp, exposure = frame.camera.exposureDuration * 1000
         let w = CVPixelBufferGetWidth(image), h = CVPixelBufferGetHeight(image)
         let name = String(format: "%03d", count)
         count += 1
@@ -230,7 +240,8 @@ final class ScanWriter {
                 try? jpg.write(to: self.dir.appendingPathComponent("f\(name).jpg"))
                 try? depthData.write(to: self.dir.appendingPathComponent("d\(name).bin"))
                 var entry: [String: Any] = ["jpg": "f\(name).jpg", "depth": "d\(name).bin", "K": K, "look": look, "pose": pose, "lm": lm, "t": t,
-                                            "round": round]   // which placement of the hand (ScanModel.rounds)
+                                            "round": round,   // which placement of the hand (ScanModel.rounds)
+                                            "exposure": exposure]   // ms: whether the lamps can flicker in it (SteadyLight)
                 if let c = confData {
                     try? c.write(to: self.dir.appendingPathComponent("c\(name).bin"))
                     entry["conf"] = "c\(name).bin"
@@ -293,6 +304,7 @@ final class ScanWriter {
                 "depth": ["w": self.depthW, "h": self.depthH, "unit": "m"],
                 "frames": self.entries,
                 "skipped": skipped,
+                "steadyLight": SteadyLight.on,
             ]
             manifest.merge(extra) { _, new in new }
             var ok = false
