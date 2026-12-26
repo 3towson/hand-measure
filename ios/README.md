@@ -1,4 +1,4 @@
-# แอปวัดมือ (iPhone + LiDAR)
+# แอป Hand Match: วัดมือ (iPhone + LiDAR)
 
 แอป iPhone สำหรับวัดขนาดมือด้วยกล้องและ LiDAR (ต้องเป็น iPhone รุ่น Pro ที่มี LiDAR)
 

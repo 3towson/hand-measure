@@ -1,4 +1,4 @@
-# วิธีทำงานร่วมกันใน repo นี้ (ทีม Hand × Mouse Fit)
+# วิธีทำงานร่วมกันใน repo นี้ (ทีม Hand Match)
 
 ทีม 3 คน: **มอส** แอปวัดมือ · **ไมร่า** โมเดลเมาส์ WLmouse Beast X V2 (medium) และ Beast X Mini V2 ·
 **บุ้งกี๋** โมเดลเมาส์ Logitech G Pro X Superlight และ Razer Viper V3 Pro · งานถัดไปแบ่งตาม sprint ใน backlog

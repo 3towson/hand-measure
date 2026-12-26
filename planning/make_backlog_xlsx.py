@@ -131,7 +131,7 @@ def summary_sheet(ws, rows, sprints, srcdir):
     ws.column_dimensions['A'].width = 34
     for c in 'BCDEFG':
         ws.column_dimensions[c].width = 14
-    ws['A1'] = 'Product Backlog: Hand × Mouse Fit'
+    ws['A1'] = 'Product Backlog: Hand Match'
     ws['A1'].font = TITLE
     rel = os.path.relpath(srcdir, os.path.dirname(HERE))
     ws['A2'] = f'สร้างเมื่อ {datetime.date.today().isoformat()} จาก {srcdir if rel.startswith("..") else rel}'

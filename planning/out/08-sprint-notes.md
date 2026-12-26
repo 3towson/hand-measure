@@ -1,6 +1,6 @@
 # บันทึกแผนสปรินต์
 
-> แผน 2 sprint ตามที่มอสกำหนดเมื่อ 2026-12-22 (แทนแผน 5 sprint ของวันเดียวกัน) · ตารางเดียวกันอยู่ใน `sprint-plan.csv` และช่อง `sprint` ของ `backlog.csv` · ไฟล์สำหรับอาจารย์: `Hand-Mouse-Fit_Sprint-Plan.xlsx`
+> แผน 2 sprint ตามที่มอสกำหนดเมื่อ 2026-12-22 (แทนแผน 5 sprint ของวันเดียวกัน) · ตารางเดียวกันอยู่ใน `sprint-plan.csv` และช่อง `sprint` ของ `backlog.csv` · ไฟล์สำหรับอาจารย์: `Hand-Match_Sprint-Plan.xlsx`
 
 ## ภาพรวม
 

@@ -1,4 +1,4 @@
-# 03 — Business Model Canvas: Hand × Mouse Fit
+# 03 — Business Model Canvas: Hand Match
 
 > เขียนเมื่อ 2026-12-19 · อ้างอิงจาก `planning/BRIEF.md` (2026-12-19), `planning/out/01-feasibility.md`, persona ใน `planning/out/02-users.md`
 > ข้อที่ยังไม่ได้พิสูจน์ต่อท้ายว่า (สมมติฐาน) — BRIEF ยังไม่ได้กำหนดกลุ่มลูกค้าและทางหารายได้ จึงเป็นหน้าที่ของไฟล์นี้

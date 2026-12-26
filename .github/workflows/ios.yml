@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel   # not macos-15 (Apple silicon): no free machine on 2026-12-27, two builds were cancelled in the queue
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
