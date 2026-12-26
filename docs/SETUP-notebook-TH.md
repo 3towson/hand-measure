@@ -7,7 +7,7 @@
 
 | ที่ | ทำอะไร |
 |---|---|
-| GitHub `3towson/hand-measure` branch `main` | เก็บโค้ดทั้งหมด และสร้างไฟล์แอป (`HandMeasure.ipa`) ให้อัตโนมัติ เพราะต้องใช้ Mac ซึ่งเราไม่มี |
+| GitHub `3towson/hand-match` branch `main` | เก็บโค้ดทั้งหมด และสร้างไฟล์แอป (`HandMeasure.ipa`) ให้อัตโนมัติ เพราะต้องใช้ Mac ซึ่งเราไม่มี |
 | โน้ตบุ๊ก | แก้โค้ด ทดสอบสูตรคำนวณกับไฟล์สแกน และติดตั้งแอปลง iPhone ด้วย Sideloadly |
 | iPhone 13 Pro | สแกนมือด้วยแอป Hand Match แล้วส่งไฟล์สแกนมาที่โน้ตบุ๊ก |
 
@@ -57,13 +57,13 @@ gh auth login
 
 ```powershell
 cd $HOME\Documents
-git clone https://github.com/3towson/hand-measure.git
-cd hand-measure
+git clone https://github.com/3towson/hand-match.git
+cd hand-match
 py -m pip install playwright
 py -m playwright install chromium
 ```
 
-โฟลเดอร์งานคือ `%USERPROFILE%\Documents\hand-measure` ทุกคำสั่งหลังจากนี้ให้รันในโฟลเดอร์นี้
+โฟลเดอร์งานคือ `%USERPROFILE%\Documents\hand-match` ทุกคำสั่งหลังจากนี้ให้รันในโฟลเดอร์นี้
 
 **ถ้าเคย clone ไว้ก่อน 2026-12-16 และยังอยู่ที่ branch `ios-app`:** branch หลักย้ายไปเป็น `main` แล้ว ถ้ามีงานที่ยังไม่ได้ push ให้ commit และ push ก่อน แล้วรัน
 
@@ -114,9 +114,9 @@ Remove-Item -Recurse -Force ipa -ErrorAction SilentlyContinue
 gh run download $id -n HandMeasure-ipa -D ipa
 ```
 
-จะได้ไฟล์ `%USERPROFILE%\Documents\hand-measure\ipa\HandMeasure.ipa` โฟลเดอร์ `ipa` ไม่ถูกส่งขึ้น GitHub เพราะ `.gitignore` กันไว้แล้ว อย่าลบบรรทัดนั้น
+จะได้ไฟล์ `%USERPROFILE%\Documents\hand-match\ipa\HandMeasure.ipa` โฟลเดอร์ `ipa` ไม่ถูกส่งขึ้น GitHub เพราะ `.gitignore` กันไว้แล้ว อย่าลบบรรทัดนั้น
 
-(อีกทาง: github.com/3towson/hand-measure → Actions → Build iOS app อันล่าสุดที่มีเครื่องหมายถูกสีเขียว → Artifacts → HandMeasure-ipa แล้วแตก zip ไว้ที่ `%USERPROFILE%\Documents\hand-measure\ipa`)
+(อีกทาง: github.com/3towson/hand-match → Actions → Build iOS app อันล่าสุดที่มีเครื่องหมายถูกสีเขียว → Artifacts → HandMeasure-ipa แล้วแตก zip ไว้ที่ `%USERPROFILE%\Documents\hand-match\ipa`)
 
 ---
 
@@ -125,7 +125,7 @@ gh run download $id -n HandMeasure-ipa -D ipa
 1. ต่อ iPhone กับโน้ตบุ๊กด้วยสาย แล้วปลดล็อกจอ ถ้าขึ้น "เชื่อถือคอมพิวเตอร์นี้ไหม" กด **เชื่อถือ** แล้วใส่รหัสเครื่อง
 2. เปิด iTunes ครั้งแรก รอจนเห็นรูป iPhone ด้านบน เพื่อเช็กว่าโน้ตบุ๊กเห็นเครื่องแล้ว จากนั้นปิด iTunes ได้
 3. เปิด **Sideloadly** → ช่อง iDevice ต้องขึ้นชื่อ iPhone
-4. กดรูป **IPA** พิมพ์ `%USERPROFILE%\Documents\hand-measure\ipa` ในช่อง address ด้านบนของหน้าต่างเลือกไฟล์ กด Enter แล้วเลือก `HandMeasure.ipa`
+4. กดรูป **IPA** พิมพ์ `%USERPROFILE%\Documents\hand-match\ipa` ในช่อง address ด้านบนของหน้าต่างเลือกไฟล์ กด Enter แล้วเลือก `HandMeasure.ipa`
 5. ช่อง **Apple ID** ใส่อีเมล Apple ID แล้วกด **Start**
 6. ใส่รหัสผ่าน Apple ID เอง ถ้ามีรหัส 6 หลักเด้งที่ iPhone ให้ใส่ตามนั้น
 7. รอจนขึ้น **Done** (กดปุ่ม ⇅ มุมขวาล่างของ Sideloadly เพื่อดูขั้นตอน)
@@ -160,7 +160,7 @@ gh run download $id -n HandMeasure-ipa -D ipa
 1. ในหน้าผลของแอป กดปุ่มแชร์มุมขวาบน จะได้ไฟล์ `scan-วันที่.zip`
    (สแกนเก่าดูได้ในแอป Files → On My iPhone → Hand Match → Scans)
 2. ส่งไฟล์ zip มาที่โน้ตบุ๊กด้วยช่องทางที่สะดวก เช่น LINE Keep, อีเมลถึงตัวเอง, Google Drive หรือ OneDrive
-3. บนโน้ตบุ๊ก วาง zip ไว้ใน `%USERPROFILE%\Documents\hand-measure\scans\` แล้วคลิกขวา → **Extract All**
+3. บนโน้ตบุ๊ก วาง zip ไว้ใน `%USERPROFILE%\Documents\hand-match\scans\` แล้วคลิกขวา → **Extract All**
 4. ทดสอบสูตรคำนวณกับสแกนนั้น:
 
 ```powershell
@@ -208,11 +208,11 @@ irm https://claude.ai/install.ps1 | iex
 ปิดแล้วเปิด PowerShell ใหม่ ตรวจด้วย `claude --version` แล้วเริ่มใช้งาน:
 
 ```powershell
-cd $HOME\Documents\hand-measure
+cd $HOME\Documents\hand-match
 claude
 ```
 
-ครั้งแรกจะให้ล็อกอินด้วยบัญชี Claude (ทำเองในเบราว์เซอร์) หรือใช้แท็บ **Code** ในแอป Claude บนเดสก์ท็อปแล้วเลือกโฟลเดอร์ `%USERPROFILE%\Documents\hand-measure` ก็ได้
+ครั้งแรกจะให้ล็อกอินด้วยบัญชี Claude (ทำเองในเบราว์เซอร์) หรือใช้แท็บ **Code** ในแอป Claude บนเดสก์ท็อปแล้วเลือกโฟลเดอร์ `%USERPROFILE%\Documents\hand-match` ก็ได้
 
 - **Claude Code ทำได้:** อ่าน `CLAUDE.md` เองทุกครั้งที่เริ่ม แก้โค้ด รันสคริปต์ทดสอบ ส่งโค้ดขึ้น GitHub ดูผลการสร้างแอป และดาวน์โหลดไฟล์ .ipa
 - **คุณต้องทำเอง:** สแกนมือ ส่งไฟล์สแกนเข้า `scans\` กด Start ใน Sideloadly และใส่รหัส Apple ID / GitHub
@@ -233,10 +233,10 @@ claude
 | เปิดแอปแล้วขึ้น "นักพัฒนาที่ไม่ได้รับความเชื่อถือ" | ทำตามข้อ 4 ส่วน "บน iPhone" |
 | แอปเปิดไม่ขึ้นหลังผ่านไป 7 วัน | ติดตั้งใหม่ตามข้อ 4 |
 | `claude`, `gh` หรือ `py` ไม่รู้จัก | ปิดแล้วเปิด PowerShell ใหม่ ถ้ายังไม่ได้ให้รีสตาร์ตโน้ตบุ๊ก |
-| `gh run download` ไม่เจอไฟล์ | ยังไม่มีรันที่สร้างผ่านเลย หรือรันคำสั่งนอกโฟลเดอร์ `hand-measure` ดูด้วย `gh run list -w "Build iOS app" -b main -L 3` |
+| `gh run download` ไม่เจอไฟล์ | ยังไม่มีรันที่สร้างผ่านเลย หรือรันคำสั่งนอกโฟลเดอร์ `hand-match` ดูด้วย `gh run list -w "Build iOS app" -b main -L 3` |
 | ลงแอปใหม่แล้วแต่ไม่มีสิ่งที่เพิ่งแก้ | รันล่าสุดยังไม่เสร็จหรือสร้างไม่ผ่าน ข้อ 3 จึงโหลดเวอร์ชันก่อนหน้ามา ให้รอจนเสร็จหรือแก้จนสร้างผ่าน แล้วทำข้อ 3 ใหม่ |
 | ทดสอบแล้วขึ้น `no manifest.json` | ชี้ไปที่โฟลเดอร์ที่แตก zip แล้ว ไม่ใช่ไฟล์ .zip |
-| หาโฟลเดอร์ `hand-measure` ใน File Explorer ไม่เจอ | กำลังดูใน Documents ของ OneDrive ให้พิมพ์ `%USERPROFILE%\Documents` ในช่อง address แล้วกด Enter (ดูข้อ 2) |
+| หาโฟลเดอร์ `hand-match` ใน File Explorer ไม่เจอ | กำลังดูใน Documents ของ OneDrive ให้พิมพ์ `%USERPROFILE%\Documents` ในช่อง address แล้วกด Enter (ดูข้อ 2) |
 
 ---
 
@@ -252,7 +252,7 @@ claude
 | memory และประวัติแชตของ Claude | ไม่ได้ แต่ละเครื่องแยกกัน | เรื่องที่อยากให้อีกเครื่องรู้ ให้ Claude เขียนลง `CLAUDE.md` แล้ว push ยกเว้นค่าที่วัดจากมือจริง |
 
 **ทำทุกครั้ง:**
-1. เริ่มงาน: รัน `git pull` ในโฟลเดอร์ `hand-measure` (หรือบอก Claude ให้ pull)
+1. เริ่มงาน: รัน `git pull` ในโฟลเดอร์ `hand-match` (หรือบอก Claude ให้ pull)
 2. เลิกงาน: บอก Claude ว่า "commit แล้ว push"
 
 ถ้าลืม push แล้วไปแก้ไฟล์เดียวกันที่อีกเครื่อง โค้ดสองเวอร์ชันจะชนกัน (conflict) ถ้าเจอ ให้ Claude ช่วยรวม
@@ -276,10 +276,10 @@ Hermes ไม่ซิงก์ข้ามเครื่อง: แอป, pro
 4. ให้ Claude สร้างโฟลเดอร์ของ Hermes ข้างโฟลเดอร์ repo (ในโฟลเดอร์ repo):
 
        git fetch origin
-       git worktree add ..\hand-measure-hermes hermes/review
+       git worktree add ..\hand-match-hermes hermes/review
 
    โฟลเดอร์นี้ไม่มี `scans\` ตั้งใจไว้ อย่าคัดลอกไฟล์สแกนเข้าไป (Hermes ส่งไฟล์ที่อ่านไปให้ AI ภายนอก)
-5. ใน Hermes: New project → Add folder → เลือกโฟลเดอร์ `hand-measure-hermes` → ในแถบซ้ายเลือก branch `hermes/review`
+5. ใน Hermes: New project → Add folder → เลือกโฟลเดอร์ `hand-match-hermes` → ในแถบซ้ายเลือก branch `hermes/review`
    แล้วกด + เพื่อเปิด session ในโฟลเดอร์นั้น
 
 ใช้งาน: ก่อนสั่ง Hermes ให้ `git pull` ในโฟลเดอร์ของ Hermes, หลัง Hermes ทำเสร็จให้ Claude ตรวจผลแล้ว push branch

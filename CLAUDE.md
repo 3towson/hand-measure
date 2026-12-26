@@ -1,4 +1,4 @@
-# Hand Match: hand-measure app
+# Hand Match: the hand measuring app (repo `3towson/hand-match`, called `hand-measure` until 2026-12-27)
 
 > **Helping ไมร่า or บุ้งกี๋ (the 3D mouse models) rather than มอส?** Read `AGENTS.md`, `CONTRIBUTING-TH.md` and
 > `models/README.md` instead. The rest of this file is about มอส's measuring app (iPhone, scans, Sideloadly), which
