@@ -21,7 +21,7 @@ import AVFoundation
 struct SidePose {
     let key: String        // for manifest.json; the engine knows the poses by these names
     let title: String
-    let picture: String    // Poses/pose-<picture>.png: the owner's drawings, or drawn by tools/make_pose_art.py
+    let picture: String    // Poses/pose-<picture>.png: the owner's drawings
     let hint: String
     let spoken: String
     var wide: Bool { key != "print" }              // the whole hand goes into the frame, not one finger

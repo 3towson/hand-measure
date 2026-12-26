@@ -1,10 +1,10 @@
-"""Draw the pictures of the flat hand, its back and the wrong finger pose for the app: ios/HandMeasure/Poses/pose-*.png.
+"""Draw the picture of the wrong finger pose for the app: ios/HandMeasure/Poses/pose-nail.png.
 
     python tools/make_pose_art.py
 
-What the phone should see from above, fingertips to the top of the screen. Drawings, not photos: the repo is public.
-The poses for the finger thickness (pose-left-index, -middle, -ring, -little and pose-print) are not made here: from version 19 they
-are drawings the owner gave (2026-12-26), cut from one picture.
+What the phone should not see from above, fingertips to the top of the screen. A drawing, not a photo: the repo is public.
+All other pictures in that folder are not made here: they are drawings the owner gave, cut to 384 x 512 (2026-12-26: the
+finger poses from version 19 on, the flat hand and its back from version 20 on).
 Needs playwright (as test_engine.py). FingerSideView.swift shows them by name.
 """
 import os
@@ -14,6 +14,7 @@ DST = os.path.join(ROOT, 'ios', 'HandMeasure', 'Poses')
 SKIN, DARK, LINE, NAIL = '#dba88b', '#c98f72', '#6b4030', '#f7dfd2'
 SHAPE = f'fill="{SKIN}" stroke="{LINE}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"'
 FOLD = f'fill="none" stroke="{LINE}" stroke-width="4" stroke-linecap="round" opacity=".55"'
+
 
 def finger(x0, y0, x1, y1, size=34, nail=0):
     """A straight finger from its knuckle to its tip; nail: the sliver of nail seen from the side, on its left (-1) or right (1)."""
@@ -33,24 +34,6 @@ PICTURES = {
 <path d="M134 256 C160 240 236 238 256 256 L256 300 L134 316 Z" fill="{SKIN}"/>
 <g fill="{NAIL}" stroke="{LINE}" stroke-width="3"><rect x="131" y="80" width="21" height="28" rx="9" transform="rotate(-4 142 94)"/><rect x="183" y="58" width="22" height="29" rx="9"/><rect x="236" y="92" width="20" height="26" rx="8" transform="rotate(3 246 104)"/><rect x="47" y="245" width="27" height="21" rx="9" transform="rotate(20 60 256)"/></g>
 <path d="M132 176 q17 8 34 0 M178 164 q17 8 34 0 M226 182 q16 8 32 0 M116 268 q-8 14 -2 26" {FOLD}/>''',
-    # the flat hand from its back: thumb on the left, nails and the folds over the joints
-    'back': f'''<g transform="translate(340 0) scale(-1 1)">
-<rect x="66" y="112" width="34" height="150" rx="17" transform="rotate(-12 83 262)" {SHAPE}/><rect x="102" y="66" width="37" height="190" rx="18" transform="rotate(-3 120 256)" {SHAPE}/>
-<rect x="142" y="46" width="38" height="210" rx="19" {SHAPE}/><rect x="184" y="68" width="37" height="190" rx="18" transform="rotate(5 202 256)" {SHAPE}/>
-<rect x="206" y="222" width="42" height="124" rx="21" transform="rotate(40 227 330)" {SHAPE}/>
-<path d="M78 240 C96 226 200 226 218 240 C230 280 226 330 204 366 L200 420 L108 420 L102 366 C80 330 72 280 78 240 Z" fill="{SKIN}"/>
-<path d="M78 244 C72 280 80 330 102 366 L108 420 M200 420 L204 366 C214 350 220 336 224 322" fill="none" stroke="{LINE}" stroke-width="5" stroke-linecap="round"/>
-<g fill="{NAIL}" stroke="{LINE}" stroke-width="3"><rect x="74" y="118" width="18" height="24" rx="8" transform="rotate(-12 83 262)"/><rect x="111" y="73" width="20" height="27" rx="9" transform="rotate(-3 120 256)"/>
-<rect x="151" y="53" width="20" height="28" rx="9"/><rect x="193" y="75" width="20" height="27" rx="9" transform="rotate(5 202 256)"/><rect x="216" y="228" width="22" height="26" rx="9" transform="rotate(40 227 330)"/></g>
-<path d="M60 188 q12 5 24 0 M60 196 q12 5 24 0 M105 158 q14 6 28 0 M105 167 q14 6 28 0 M147 146 q14 6 28 0 M147 155 q14 6 28 0 M196 160 q14 6 28 0 M195 169 q14 6 28 0" {FOLD}/>
-<path d="M88 262 q10 -10 20 0 M116 250 q12 -10 24 0 M150 246 q12 -10 24 0 M186 252 q12 -10 22 2" {FOLD}/></g>''',
-    'flat': f'''
-<rect x="66" y="112" width="34" height="150" rx="17" transform="rotate(-12 83 262)" {SHAPE}/><rect x="102" y="66" width="37" height="190" rx="18" transform="rotate(-3 120 256)" {SHAPE}/>
-<rect x="142" y="46" width="38" height="210" rx="19" {SHAPE}/><rect x="184" y="68" width="37" height="190" rx="18" transform="rotate(5 202 256)" {SHAPE}/>
-<rect x="206" y="222" width="42" height="124" rx="21" transform="rotate(40 227 330)" {SHAPE}/>
-<path d="M78 240 C96 226 200 226 218 240 C230 280 226 330 204 366 L200 420 L108 420 L102 366 C80 330 72 280 78 240 Z" fill="{SKIN}"/>
-<path d="M78 244 C72 280 80 330 102 366 L108 420 M200 420 L204 366 C214 350 220 336 224 322" fill="none" stroke="{LINE}" stroke-width="5" stroke-linecap="round"/>
-<path d="M96 284 q50 -22 104 -6 M92 306 q44 -10 76 18 M150 344 q8 -50 48 -58" {FOLD}/>''',
 }
 
 

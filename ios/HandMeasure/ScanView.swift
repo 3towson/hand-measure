@@ -126,7 +126,15 @@ struct ScanView: View {
             VStack(spacing: 10) {
                 hud
                 Spacer()
-                controls
+                HStack(alignment: .bottom) {
+                    controls
+                    // how to lay the hand down, until its outline is taken
+                    if model.template == nil && !model.scanning {
+                        PosePicture(name: model.palmUp ? "flat" : "back", right: true)
+                            .frame(width: 120)
+                            .allowsHitTesting(false)
+                    }
+                }
             }
             .padding()
         }
