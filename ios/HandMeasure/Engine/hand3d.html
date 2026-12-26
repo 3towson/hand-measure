@@ -113,7 +113,7 @@ td input{width:86px;font:16px 'IBM Plex Mono',monospace;padding:6px;border:1px s
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '14';
+const VERSION = '15';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -223,6 +223,12 @@ function colourGroups(px, k) {
     return {share: g.length / px.length, m, v, size: Math.log(v[0] * v[1] * v[2]), len: (m[0] + 16) ** 2 / v[0] + m[1] ** 2 / v[1] + m[2] ** 2 / v[2]};
   });
 }
+// How far (Lab) the skin's main colour lies from the nearest colour that makes up a good part of the table. The edges of the hand
+// cannot be trusted under NEAR_SKIN: on a table 1-8 away (2026-12-25) the fingers' outline jumped by 2-10 mm from frame to frame and
+// hand width came out 1-1.6 mm too large; the ten other surfaces scanned, 15-60 away, worked.
+const NEAR_SKIN = 11;
+const colourGap = (skins, tables) => { const s = skins.reduce((a, b) => b.share > a.share ? b : a).m; return Math.min(...tables.filter(g => g.share >= 0.15).map(g => norm(sub(g.m, s)))); };
+const NEAR_SKIN_TIP = 'ปูกระดาษขาวหรือแผ่นสีเข้มรองมือ แล้วลองใหม่';
 // How badly colour c fits the groups (lower is better). With `shade`, a group's own colour in shadow fits too: less light
 // moves a colour along the straight line to black, which in Lab is (-16, 0, 0), so c is compared with the nearest point
 // of that line, down to `shade` of the way (0.45 is about a tenth of the light), for a small price. Without this the shadow
@@ -534,8 +540,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       const slope = (c[1] + 2 * c[2] * q.d / mm) / mm * mmpx;  // the cut is square to the straight axis, not to the curve
       return [q.d, dist3(to3d(q.e1, hm, K, pl), to3d(q.e2, hm, K, pl)) * obliqueCos(lerp2(q.e1, q.e2, 0.5), u, hm, K, pl) / Math.hypot(1, slope)];
     });
-    if (!up) return {widths, creases: null};
-    // lightness along the middle line; a crease is a dark line across the finger, and the middle joint often has two
+    // lightness along the middle line; a crease, or on the back of the hand the folds over a joint, is dark across the finger, and the middle joint often has two
     // side by side, so its place is the centre of the darkness around the darkest spot
     const half = 0.28 * median(widths.map(w => w[1])), prof = [], dt = 0.5;
     for (let d = 0; d <= 0.75 * mm; d += dt) {
@@ -553,7 +558,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       const d = t / n * dt, o = off(c, d), side = 1.6 * half / mmpx;
       return {d, e1: on(d, o - side), e2: on(d, o + side)};
     });
-    return {widths, creases};
+    return {widths, creases: up ? creases : null, folds: up ? null : creases, tip: end};
   }
 
   const m = {}, lines = [];
@@ -637,7 +642,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     m.hand_width = w;
     lines.push([e1, e2, 'W ' + w.toFixed(1)]);
   } else m.hand_width = null;
-  return {m, lines, raw, K, plane: pl, height, mask, roi: {X0, Y0, s, mw, mh}, dist: pl.d, tilt};
+  return {m, gap: colourGap(skins, tables), lines, raw, K, plane: pl, height, mask, roi: {X0, Y0, s, mw, mh}, dist: pl.d, tilt};
 }
 
 // ------------------------------------------------------------------ metrics, table, drawing
@@ -858,6 +863,8 @@ function fingerShape(results, sum) {
     out[f] = {length, seg: seen ? [length - mid, mid - end, end] : segs.map(x => x * length),
       widths: Object.keys(at).map(Number).sort((a, b) => a - b).filter(d => at[d].length >= need).map(d => [d, median(at[d])]),
       from: {length: L ? 'scan' : 'estimate', seg: seen ? 'scan' : 'estimate'}};
+    const nail = median(results.map(r => r.m._nail && r.m._nail[f]).filter(x => x != null));
+    if (nail >= NAIL_MIN) out[f].nail = nail;                  // mm of nail past the flesh, left out of the length
   }
   return out;
 }
