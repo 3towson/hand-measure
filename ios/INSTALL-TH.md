@@ -10,7 +10,7 @@
 
 ## ดาวน์โหลดไฟล์แอป
 
-1. เปิด github.com/3towson/hand-measure → แท็บ **Actions**
+1. เปิด github.com/3towson/hand-match → แท็บ **Actions**
 2. เลือกงาน **Build iOS app** อันล่าสุดที่มีเครื่องหมายถูกสีเขียว
 3. เลื่อนลงไปที่ **Artifacts** → กด **HandMeasure-ipa** จะได้ไฟล์ zip
 4. แตก zip จะได้ไฟล์ **HandMeasure.ipa**

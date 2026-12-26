@@ -7,7 +7,8 @@
 
 1. สมัคร GitHub แล้วส่งชื่อผู้ใช้ให้มอส มอสจะเชิญเข้า repo (ต้องกดรับคำเชิญในอีเมลหรือที่ github.com/notifications ภายใน 7 วัน)
 2. ติดตั้งโปรแกรมตามหน้าที่ (ด้านล่าง)
-3. GitHub Desktop → File → Clone repository → เลือก `3towson/hand-measure`
+3. GitHub Desktop → File → Clone repository → เลือก `3towson/hand-match`
+   (ชื่อเดิมถึง 27 ธ.ค. 2026 คือ `hand-measure` ใครโคลนไว้แล้วใช้โฟลเดอร์เดิมต่อได้ GitHub ส่งต่อให้เอง)
 
 ## ติดตั้งอะไรบ้าง (ตามหน้าที่)
 
