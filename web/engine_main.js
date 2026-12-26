@@ -153,7 +153,7 @@ async function scanFromFrames(man, file) {
   renderTable(sum);
   renderShape(shape);
   drawBest(results[0], W, H);
-  if (up && !results.some(r => r.card)) await HandScan.add(shape, sum, usedFrames, async r => { await grab(man.frames[r.k]); return g.getImageData(0, 0, W, H); });      // for the 3D hand only
+  if (up && !results.some(r => r.card)) HandScan.add(shape, sum, usedFrames);      // for the 3D hand only
   const dist = median(results.map(r => r.dist)), mm = s => s ? s.median.toFixed(1) : '—', byCard = results.some(r => r.card);
   // say how many rounds each value's mean took: combineRounds leaves out a round too far from the others, and a round
   // may have no value at all (Hermes review 2026-12-19: the note said "from 3 rounds" when the mean used 2)

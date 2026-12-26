@@ -235,7 +235,7 @@ async function run(file) {
     const img = g.getImageData(0, 0, W, H).data;
     const r = measureFrame(img, W, H, depth, conf, K, ch.lm, up);
     if (r.reject) { bump(r.reject); continue; }
-    r.lm = ch.lm; r.k = ch.k; r.n = ch.n; r.depthW = depth.w; r.depthH = depth.h;
+    r.lm = ch.lm; r.k = ch.k; r.depthW = depth.w; r.depthH = depth.h;
     if (!results.length) { const keepCv = document.createElement('canvas'); keepCv.width = W; keepCv.height = H; keepCv.getContext('2d').drawImage(canvas, 0, 0); r.canvas = keepCv; }
     results.push(r);
     await new Promise(res => setTimeout(res, 0));
@@ -246,7 +246,7 @@ async function run(file) {
   renderTable(sum);
   renderShape(shape);
   drawBest(results[0], W, H);
-  if (up) await HandScan.add(shape, sum, results, async r => { await grab(r.n); return g.getImageData(0, 0, W, H); });      // for the 3D hand only
+  if (up) HandScan.add(shape, sum, results);      // for the 3D hand only
   const dist = median(results.map(r => r.dist));
   $('meta').textContent = `เวอร์ชัน ${VERSION} · ใช้ ${results.length} เฟรม จากที่ติดตาม ${checked} เฟรม · ระยะกล้องถึงโต๊ะ ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
     (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${sum._crease.averaged ? ' ไม่ชัดพอ จึงหาจากภาพเฉลี่ยของทุกเฟรม' : ''})${sum.hand_length ? ` ตามผิวมือแบบสายวัด ถ้าวัดแนวราบแบบไม้บรรทัดจะได้ ${sum._hl_flat.toFixed(1)} มม.` : ''}` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '');
